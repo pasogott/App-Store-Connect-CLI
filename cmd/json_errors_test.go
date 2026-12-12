@@ -641,7 +641,7 @@ func TestRunValidateAndSalesDiagnosticsJSONRecovery(t *testing.T) {
 			name:      "metadata validate platform without app",
 			args:      []string{"metadata", "validate", "--dir", metaDir, "--platform", "IOS"},
 			exit:      ExitUsage,
-			kind:      "invalid_input",
+			kind:      "conflicting_input",
 			wantHints: []string{"--app", "--platform"},
 		},
 		{

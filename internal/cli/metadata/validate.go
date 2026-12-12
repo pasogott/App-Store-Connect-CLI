@@ -103,12 +103,12 @@ Examples:
 			platformValue := strings.TrimSpace(*platform)
 			if platformValue != "" {
 				if appValue == "" {
-					return metadataUsageHintError(
+					return shared.WithDiagnostic(metadataUsageHintError(
 						d,
 						"--platform",
 						"--platform selects the App Store version --app checks; pass --app with it",
 						"Pass --app APP_ID with --platform, or omit --platform to validate all metadata under --dir.",
-					)
+					), shared.DiagnosticConflictingInput, "--platform")
 				}
 				normalizedPlatform, err := shared.NormalizeAppStoreVersionPlatform(platformValue)
 				if err != nil {
