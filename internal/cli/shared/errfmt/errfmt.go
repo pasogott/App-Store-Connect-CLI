@@ -45,9 +45,9 @@ const (
 func forbiddenRoleHint(path string) string {
 	switch {
 	case path == "asc analytics sales":
-		return "Sales and Trends reports require a Team API key with the Admin, Finance, or Sales role in App Store Connect; Individual API keys cannot access Sales and Trends. Run asc auth status to inspect your active profile."
+		return "The API key likely lacks Sales and Trends access, which needs a Team API key with the Admin, Finance, or Sales role; Individual API keys cannot access Sales and Trends. Run asc auth status to inspect your active profile."
 	case isProvisioningCommandPath(path):
-		return "Provisioning resources require a Team API key with Access to Certificates, Identifiers & Profiles (Admin, or an authorized App Manager or Developer role); Individual API keys cannot access provisioning endpoints. Run asc auth status to inspect your active profile."
+		return "The API key likely lacks provisioning access, which needs a Team API key with Access to Certificates, Identifiers & Profiles (Admin, or an authorized App Manager or Developer role); Individual API keys cannot access provisioning endpoints. Run asc auth status to inspect your active profile."
 	default:
 		return ""
 	}
@@ -413,7 +413,7 @@ func rejectedReadSelectorHint(path string, apiErr *asc.APIError) string {
 				return "Use one value for the rejected filter. For --app-platform and --device-platform, pass one platform each and run separate requests for additional platforms."
 			}
 		case "asc analytics sales":
-			return "Verify --vendor, --type, --subtype, --frequency, and --date match an active App Store Connect sales report (new INSTALLS reports were discontinued; see asc analytics sales --help)."
+			return "Verify --vendor, --type, --subtype, --frequency, and --date match an available App Store Connect sales report. If --type is INSTALLS, Apple stopped generating new INSTALLS reports on November 4, 2026."
 		case "asc bundle-ids list":
 			if strings.Contains(entry.Detail, "'app' does not exist") {
 				return appLookup
