@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"sort"
 	"strings"
 
@@ -186,7 +187,7 @@ func BuildReadinessReportWith(ctx context.Context, d *shared.Deps, opts Readines
 				return fmt.Errorf("failed to fetch app price schedule: %w", fetchErr)
 			}
 			priceScheduleID = priceScheduleResp.Data.ID
-			basePrice, fetchErr := pricing.FetchAppBasePriceStatus(taskCtx, client, priceScheduleID, runReadinessRequest, d.Now)
+			basePrice, fetchErr := pricing.FetchAppBasePriceStatus(taskCtx, client, priceScheduleID, runReadinessRequest, d.Now, opts.Deep)
 			switch {
 			case fetchErr != nil:
 				if errors.Is(fetchErr, context.Canceled) {
@@ -495,6 +496,9 @@ func populateBuildMetadata(ctx context.Context, client *asc.Client, build *valid
 			return err
 		}
 		if needEncryption {
+			if retry, ok := errors.AsType[*asc.RetryableError](err); ok && retry.HTTPStatusCode() == http.StatusTooManyRequests {
+				return fmt.Errorf("failed to fetch build metadata: %w", err)
+			}
 			if encErr := populateBuildEncryptionDeclaration(ctx, client, build); encErr != nil {
 				return encErr
 			}
@@ -539,8 +543,12 @@ func populateBuildMetadata(ctx context.Context, client *asc.Client, build *valid
 	case compoundLinkageEmpty:
 		return nil
 	case compoundLinkageResolved:
+		declarationState := strings.TrimSpace(string(decl.Attributes.AppEncryptionDeclarationState))
+		if declarationState == "" {
+			return populateBuildEncryptionDeclaration(ctx, client, build)
+		}
 		build.AppEncryptionDeclarationID = strings.TrimSpace(decl.ID)
-		build.AppEncryptionDeclarationState = strings.TrimSpace(string(decl.Attributes.AppEncryptionDeclarationState))
+		build.AppEncryptionDeclarationState = declarationState
 		return nil
 	default:
 		return populateBuildEncryptionDeclaration(ctx, client, build)

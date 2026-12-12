@@ -41,9 +41,13 @@ func TestHasCurrentOrScheduledPrice(t *testing.T) {
 }
 
 func TestFetchAppBasePriceStatus_ResolvesCurrentPaidPriceFromManualPrices(t *testing.T) {
+	denyTerritory := false
 	client := currentPriceClient(t, func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Path {
 		case "/v1/appPriceSchedules/sched-1/baseTerritory":
+			if denyTerritory {
+				return &http.Response{StatusCode: http.StatusForbidden, Body: io.NopCloser(strings.NewReader(`{"errors":[{"status":"403","code":"FORBIDDEN"}]}`))}, nil
+			}
 			return &http.Response{
 				StatusCode: http.StatusOK,
 				Header:     http.Header{"Content-Type": []string{"application/json"}},
@@ -67,13 +71,19 @@ func TestFetchAppBasePriceStatus_ResolvesCurrentPaidPriceFromManualPrices(t *tes
 		}
 	})
 
-	status, err := FetchAppBasePriceStatus(context.Background(), client, "sched-1", nil, func() time.Time {
+	now := func() time.Time {
 		return time.Date(2026, time.September, 30, 12, 0, 0, 0, time.UTC)
-	})
+	}
+	status, err := FetchAppBasePriceStatus(context.Background(), client, "sched-1", nil, now, true)
 	if err != nil {
 		t.Fatalf("FetchAppBasePriceStatus() error = %v", err)
 	}
 	if !status.Configured || status.BaseTerritory != "USA" || !status.HasPrice || !status.CurrentPriceKnown || !status.HasPaidCurrentPrice {
 		t.Fatalf("unexpected base price status: %+v", status)
+	}
+	denyTerritory = true
+	status, err = FetchAppBasePriceStatus(context.Background(), client, "sched-1", nil, now, true)
+	if err == nil || status.BaseTerritory != "" || status.HasPrice || !status.CurrentPriceKnown || !status.HasPaidCurrentPrice {
+		t.Fatalf("expected paid price alongside base territory error, status=%+v err=%v", status, err)
 	}
 }

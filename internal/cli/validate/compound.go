@@ -2,7 +2,9 @@ package validate
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
@@ -11,6 +13,19 @@ import (
 )
 
 const compoundLocalizationLimit = 50
+
+func readWithOptionalIncludes[T, O any](ctx context.Context, read func(context.Context, string, ...O) (T, error), id string, limit O, includes ...O) (T, error) {
+	fetch := func(opts ...O) (T, error) {
+		return doReadinessRequest(ctx, func(requestCtx context.Context) (T, error) {
+			return read(requestCtx, id, opts...)
+		})
+	}
+	page, err := fetch(append([]O{limit}, includes...)...)
+	if ctx.Err() == nil && errors.Is(err, asc.ErrForbidden) && !asc.IsRequiredAgreementError(err) {
+		return fetch(limit)
+	}
+	return page, err
+}
 
 type compoundLinkageState uint8
 

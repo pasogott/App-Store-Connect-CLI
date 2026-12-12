@@ -22,15 +22,11 @@ const (
 // localization on the app's current custom product page versions.
 func fetchCustomProductPageKeywords(ctx context.Context, client *asc.Client, appID string) ([]validation.CustomProductPageLocalization, error) {
 	appID = strings.TrimSpace(appID)
-	firstPage, err := doReadinessRequest(ctx, func(requestCtx context.Context) (*asc.AppCustomProductPagesResponse, error) {
-		return client.GetAppCustomProductPages(
-			requestCtx,
-			appID,
-			asc.Limit[asc.AppCustomProductPagesOption](200),
-			asc.WithAppCustomProductPagesInclude([]string{"appCustomProductPageVersions"}),
-			asc.WithAppCustomProductPagesVersionsLimit(compoundLocalizationLimit),
-		)
-	})
+	firstPage, err := readWithOptionalIncludes(ctx, client.GetAppCustomProductPages, appID,
+		asc.Limit[asc.AppCustomProductPagesOption](200),
+		asc.WithAppCustomProductPagesInclude([]string{"appCustomProductPageVersions"}),
+		asc.WithAppCustomProductPagesVersionsLimit(compoundLocalizationLimit),
+	)
 	if err != nil {
 		return nil, err
 	}

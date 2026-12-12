@@ -375,7 +375,7 @@ func TestFetchSubscriptions_CompoundSkipsRedundantCallsAndFallsBackWhereNeeded(t
 							"images":{"data":[],"meta":{"paging":{"total":0,"limit":50}}},
 							"prices":{"data":[],"meta":{"paging":{"total":0,"limit":50}}},
 							"subscriptionLocalizations":{"data":[],"meta":{"paging":{"total":0,"limit":50}}},
-							"appStoreReviewScreenshot":{"data":null},
+							"appStoreReviewScreenshot":{"data":{"type":"subscriptionAppStoreReviewScreenshots","id":"shot-2"}},
 							"subscriptionAvailability":{"data":null},
 							"planAvailabilities":{"data":[],"meta":{"paging":{"total":0,"limit":50}}},
 							"introductoryOffers":{"data":[],"meta":{"paging":{"total":0,"limit":1}}},
@@ -386,10 +386,13 @@ func TestFetchSubscriptions_CompoundSkipsRedundantCallsAndFallsBackWhereNeeded(t
 				"included":[
 					{"type":"subscriptionLocalizations","id":"sloc-1","attributes":{"locale":"en-US","name":"Monthly","description":"Monthly access"}},
 					{"type":"subscriptionAppStoreReviewScreenshots","id":"shot-1","attributes":{"assetDeliveryState":{"state":"COMPLETE"}}},
+					{"type":"subscriptionAppStoreReviewScreenshots","id":"shot-2","attributes":{}},
 					{"type":"subscriptionAvailabilities","id":"avail-1","attributes":{"availableInNewTerritories":true}},
 					{"type":"subscriptionPlanAvailabilities","id":"plan-1","attributes":{"planType":"UPFRONT","availableInNewTerritories":true}}
 				]
 			}`)
+		case "/v1/subscriptions/sub-unpriced/appStoreReviewScreenshot":
+			return buildsJSONResponse(http.StatusOK, `{"data":{"type":"subscriptionAppStoreReviewScreenshots","id":"shot-2","attributes":{"assetDeliveryState":{"state":"FAILED"}}}}`)
 		case "/v1/subscriptions/sub-draft/prices":
 			return buildsJSONResponse(http.StatusOK, `{"data":[{"type":"subscriptionPrices","id":"p-1","relationships":{"territory":{"data":{"type":"territories","id":"USA"}}}}]}`)
 		case "/v1/subscriptionAvailabilities/avail-1/availableTerritories":
@@ -410,6 +413,9 @@ func TestFetchSubscriptions_CompoundSkipsRedundantCallsAndFallsBackWhereNeeded(t
 	}
 	annual := subs[0]
 	monthly := subs[1]
+	if annual.ReviewScreenshotAssetDeliveryState != "FAILED" || monthly.ReviewScreenshotAssetDeliveryState != "COMPLETE" {
+		t.Fatalf("unexpected screenshot states annual=%q monthly=%q", annual.ReviewScreenshotAssetDeliveryState, monthly.ReviewScreenshotAssetDeliveryState)
+	}
 	if annual.ProductID != "pro.annual" || annual.HasImage || annual.PriceCount != 0 || annual.PriceCheckSkipped || annual.ReviewScreenshotCheckSkipped || annual.AvailabilityCheckSkipped || annual.PlanAvailabilityCheckSkipped {
 		t.Fatalf("unexpected compound annual sub: %+v", annual)
 	}
@@ -421,7 +427,7 @@ func TestFetchSubscriptions_CompoundSkipsRedundantCallsAndFallsBackWhereNeeded(t
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(requests) != 5 {
-		t.Fatalf("expected exactly 5 requests (groups, subs, prices fallback, avail territories, plan territories), got %d: %v", len(requests), requests)
+	if len(requests) != 6 {
+		t.Fatalf("expected 6 requests including the missing screenshot state, got %d: %v", len(requests), requests)
 	}
 }

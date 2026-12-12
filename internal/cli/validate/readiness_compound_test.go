@@ -337,6 +337,10 @@ func TestFetchVersionLocalizationsWithMedia_CompoundSkipsEmptyAndFallsBackOnOver
 							{"type":"appAssetLibraryPlacements","id":"place-other"}
 						],"meta":{"paging":{"total":2,"limit":50}}}
 					}},
+					{"type":"appStoreVersionLocalizations","id":"loc-sparse","attributes":{"locale":"de-DE"},"relationships":{
+						"appScreenshotSets":{"data":[]},"appPreviewSets":{"data":[]},
+						"placements":{"data":[{"type":"appAssetLibraryPlacements","id":"failed"}]}
+					}},
 					{"type":"appStoreVersionLocalizations","id":"loc-overflow","attributes":{"locale":"en-GB"},"relationships":{
 						"appScreenshotSets":{"data":[{"type":"appScreenshotSets","id":"set-1"}],"meta":{"paging":{"total":1,"limit":50}}},
 						"appPreviewSets":{"data":[],"meta":{"paging":{"total":0,"limit":50}}},
@@ -345,6 +349,7 @@ func TestFetchVersionLocalizationsWithMedia_CompoundSkipsEmptyAndFallsBackOnOver
 				],
 				"included":[
 					{"type":"appAssetLibraryPlacements","id":"place-shot","attributes":{"placementType":"APP_SCREENSHOT","placementGroup":"IPHONE_67","state":"ACTIVE","stateDetails":[]}},
+					{"type":"appAssetLibraryPlacements","id":"failed","attributes":{"state":"FAILED"}},
 					{"type":"appAssetLibraryPlacements","id":"place-other","attributes":{"placementType":"APP_CLIP","placementGroup":"APP_CLIP","state":"ACTIVE","stateDetails":[]}}
 				]
 			}`)
@@ -354,6 +359,8 @@ func TestFetchVersionLocalizationsWithMedia_CompoundSkipsEmptyAndFallsBackOnOver
 					"relationships":{"appScreenshots":{"data":[{"type":"appScreenshots","id":"shot-1"}]}}}],
 				"included":[{"type":"appScreenshots","id":"shot-1","attributes":{"fileName":"shot.png","assetDeliveryState":{"state":"COMPLETE"}}}]
 			}`)
+		case "/v1/appStoreVersionLocalizations/loc-sparse/placements":
+			return buildsJSONResponse(http.StatusOK, `{"data":[{"type":"appAssetLibraryPlacements","id":"failed","attributes":{"placementType":"APP_SCREENSHOT","state":"FAILED"}}]}`)
 		case "/v1/appStoreVersionLocalizations/loc-overflow/placements":
 			return buildsJSONResponse(http.StatusOK, `{"data":[{"type":"appAssetLibraryPlacements","id":"place-full","attributes":{"placementType":"APP_PREVIEW","placementGroup":"IPHONE_67","state":"COMPLETE","stateDetails":[]}}]}`)
 		default:
@@ -366,8 +373,8 @@ func TestFetchVersionLocalizationsWithMedia_CompoundSkipsEmptyAndFallsBackOnOver
 	if err != nil {
 		t.Fatalf("fetchVersionLocalizationsWithMedia() error = %v", err)
 	}
-	if len(locs) != 3 {
-		t.Fatalf("got %d localizations, want 3", len(locs))
+	if len(locs) != 4 {
+		t.Fatalf("got %d localizations, want 4", len(locs))
 	}
 	sets, err := fetchScreenshotSets(ctx, client, locs)
 	if err != nil {
@@ -380,10 +387,8 @@ func TestFetchVersionLocalizationsWithMedia_CompoundSkipsEmptyAndFallsBackOnOver
 	if err != nil {
 		t.Fatalf("fetchMediaDeliveryWithPlacements() error = %v", err)
 	}
-	if len(media.placements) != 2 {
-		t.Fatalf("got %d placements, want 2 (1 filtered inlined + 1 overflow fallback)", len(media.placements))
-	}
-	if media.placements[0].ID != "place-shot" || media.placements[1].ID != "place-full" {
+	if len(media.placements) != 3 || media.placements[0].ID != "place-shot" || media.placements[2].ID != "place-full" ||
+		media.placements[1].ID != "failed" || media.placements[1].State != "FAILED" || media.placements[1].PlacementType != "APP_SCREENSHOT" {
 		t.Fatalf("unexpected placements: %+v", media.placements)
 	}
 	for _, uncalled := range []string{
@@ -398,6 +403,29 @@ func TestFetchVersionLocalizationsWithMedia_CompoundSkipsEmptyAndFallsBackOnOver
 		if got := requests[uncalled]; got != 0 {
 			t.Fatalf("expected %s to be skipped by compound read, got %d", uncalled, got)
 		}
+	}
+}
+
+func TestLocalizationMediaIncludeAccess(t *testing.T) {
+	for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			calls := 0
+			client := newBuildsTestClient(t, buildsRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				calls++
+				if req.URL.Query().Get("include") != "" {
+					return buildsJSONResponse(status, fmt.Sprintf(`{"errors":[{"status":"%d"}]}`, status))
+				}
+				return buildsJSONResponse(http.StatusOK, `{"data":[{"type":"appStoreVersionLocalizations","id":"loc"}]}`)
+			}))
+			locs, placements, err := fetchVersionLocalizationsWithMedia(context.Background(), client, "version")
+			if status == http.StatusTooManyRequests {
+				if calls != 1 || !asc.IsRetryable(err) {
+					t.Fatalf("expected rate limit without extra reads, calls=%d err=%v", calls, err)
+				}
+			} else if err != nil || calls != 2 || len(locs) != 1 || locs[0].ID != "loc" || len(placements) != 0 {
+				t.Fatalf("expected plain localization with media still unresolved, calls=%d locs=%v placements=%v err=%v", calls, locs, placements, err)
+			}
+		})
 	}
 }
 
@@ -551,6 +579,20 @@ func TestFetchCustomProductPageKeywords_UsesCompoundVersionsAndFallsBackOnOverfl
 }
 
 func TestPopulateBuildMetadata_CombinesBundlesAndEncryptionWithFallback(t *testing.T) {
+	t.Run("rate limit stops split reads", func(t *testing.T) {
+		calls := 0
+		client := newBuildsTestClient(t, buildsRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			calls++
+			return buildsJSONResponse(http.StatusTooManyRequests, `{"errors":[{"status":"429","code":"RATE_LIMIT_EXCEEDED"}]}`)
+		}))
+		yes := true
+		build := &validation.Build{ID: "build-1", UsesNonExemptEncryption: &yes}
+		err := populateBuildMetadata(withReadinessRequestGate(context.Background()), client, build, "IOS")
+		if calls != 1 || !asc.IsRetryable(err) {
+			t.Fatalf("expected one rate-limited read, calls=%d err=%v", calls, err)
+		}
+	})
+
 	t.Run("resolves both in one request", func(t *testing.T) {
 		var paths []string
 		client := newBuildsTestClient(t, buildsRoundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -577,28 +619,33 @@ func TestPopulateBuildMetadata_CombinesBundlesAndEncryptionWithFallback(t *testi
 		}
 	})
 
-	t.Run("falls back to encryption endpoint when omitted from included", func(t *testing.T) {
-		var requests []string
-		client := newBuildsTestClient(t, buildsRoundTripFunc(func(req *http.Request) (*http.Response, error) {
-			requests = append(requests, req.URL.Path)
-			switch req.URL.Path {
-			case "/v1/builds/build-1":
-				return buildsJSONResponse(http.StatusOK, `{"data":{"type":"builds","id":"build-1","attributes":{}},"included":[]}`)
-			case "/v1/builds/build-1/appEncryptionDeclaration":
-				return buildsJSONResponse(http.StatusOK, `{"data":{"type":"appEncryptionDeclarations","id":"decl-2","attributes":{"appEncryptionDeclarationState":"APPROVED"}}}`)
-			default:
-				return buildsJSONResponse(http.StatusNotFound, `{"errors":[{"status":"404"}]}`)
+	for name, response := range map[string]string{
+		"missing declaration":       `{"data":{"type":"builds","id":"build-1","attributes":{}},"included":[]}`,
+		"missing declaration state": `{"data":{"type":"builds","id":"build-1","relationships":{"appEncryptionDeclaration":{"data":{"type":"appEncryptionDeclarations","id":"decl-2"}}}},"included":[{"type":"appEncryptionDeclarations","id":"decl-2","attributes":{}}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var requests []string
+			client := newBuildsTestClient(t, buildsRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				requests = append(requests, req.URL.Path)
+				switch req.URL.Path {
+				case "/v1/builds/build-1":
+					return buildsJSONResponse(http.StatusOK, response)
+				case "/v1/builds/build-1/appEncryptionDeclaration":
+					return buildsJSONResponse(http.StatusOK, `{"data":{"type":"appEncryptionDeclarations","id":"decl-2","attributes":{"appEncryptionDeclarationState":"APPROVED"}}}`)
+				default:
+					return buildsJSONResponse(http.StatusNotFound, `{"errors":[{"status":"404"}]}`)
+				}
+			}))
+			yes := true
+			build := &validation.Build{ID: "build-1", UsesNonExemptEncryption: &yes}
+			if err := populateBuildMetadata(withReadinessRequestGate(context.Background()), client, build, "IOS"); err != nil {
+				t.Fatalf("populateBuildMetadata() error = %v", err)
 			}
-		}))
-		yes := true
-		build := &validation.Build{ID: "build-1", UsesNonExemptEncryption: &yes}
-		if err := populateBuildMetadata(withReadinessRequestGate(context.Background()), client, build, "IOS"); err != nil {
-			t.Fatalf("populateBuildMetadata() error = %v", err)
-		}
-		if len(requests) != 2 || build.AppEncryptionDeclarationID != "decl-2" {
-			t.Fatalf("unexpected fallback behavior requests=%v build=%+v", requests, build)
-		}
-	})
+			if len(requests) != 2 || build.AppEncryptionDeclarationID != "decl-2" || build.AppEncryptionDeclarationState != "APPROVED" {
+				t.Fatalf("unexpected fallback behavior requests=%v build=%+v", requests, build)
+			}
+		})
+	}
 
 	t.Run("combined failure falls back cleanly for bundles without false bundle error", func(t *testing.T) {
 		var queries []string

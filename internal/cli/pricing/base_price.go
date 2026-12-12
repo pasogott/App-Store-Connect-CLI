@@ -2,6 +2,7 @@ package pricing
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/big"
 	"strings"
@@ -91,7 +92,7 @@ type AppBasePriceStatus struct {
 // Store Connect reports as never configured returns Configured=false without
 // an error; every other request or decoding failure is returned so callers can
 // treat the price as unverified. now decides today's pricing date.
-func FetchAppBasePriceStatus(ctx context.Context, client *asc.Client, scheduleID string, run AppPriceRequestRunner, now func() time.Time) (AppBasePriceStatus, error) {
+func FetchAppBasePriceStatus(ctx context.Context, client *asc.Client, scheduleID string, run AppPriceRequestRunner, now func() time.Time, resolvePaidPrice bool) (AppBasePriceStatus, error) {
 	scheduleID = strings.TrimSpace(scheduleID)
 	if client == nil || scheduleID == "" {
 		return AppBasePriceStatus{}, fmt.Errorf("app price schedule ID is required")
@@ -101,20 +102,28 @@ func FetchAppBasePriceStatus(ctx context.Context, client *asc.Client, scheduleID
 	}
 
 	var baseTerritoryResp *asc.TerritoryResponse
-	err := run(ctx, func(callCtx context.Context) error {
+	territoryErr := run(ctx, func(callCtx context.Context) error {
 		var requestErr error
 		baseTerritoryResp, requestErr = client.GetAppPriceScheduleBaseTerritory(callCtx, scheduleID)
 		return requestErr
 	})
-	if err != nil {
-		if isAppPriceScheduleNotConfigured(err) {
+	var baseTerritory string
+	if territoryErr != nil {
+		if isAppPriceScheduleNotConfigured(territoryErr) {
 			return AppBasePriceStatus{}, nil
 		}
-		return AppBasePriceStatus{}, fmt.Errorf("get base territory: %w", err)
+		territoryErr = fmt.Errorf("get base territory: %w", territoryErr)
+		if !errors.Is(territoryErr, asc.ErrForbidden) || asc.IsRequiredAgreementError(territoryErr) {
+			return AppBasePriceStatus{}, territoryErr
+		}
+	} else {
+		baseTerritory = strings.ToUpper(strings.TrimSpace(baseTerritoryResp.Data.ID))
+		if baseTerritory == "" {
+			territoryErr = fmt.Errorf("base territory missing from response")
+		}
 	}
-	baseTerritory := strings.ToUpper(strings.TrimSpace(baseTerritoryResp.Data.ID))
-	if baseTerritory == "" {
-		return AppBasePriceStatus{}, fmt.Errorf("base territory missing from response")
+	if territoryErr != nil && (!resolvePaidPrice || ctx.Err() != nil) {
+		return AppBasePriceStatus{}, territoryErr
 	}
 
 	var pages []*asc.AppPricesResponse
@@ -123,7 +132,9 @@ func FetchAppBasePriceStatus(ctx context.Context, client *asc.Client, scheduleID
 		resp, err := client.GetAppPriceScheduleManualPrices(callCtx, scheduleID, opts...)
 		if err == nil && resp != nil {
 			rawPrices += len(resp.Data)
-			pages = append(pages, resp)
+			if resolvePaidPrice {
+				pages = append(pages, resp)
+			}
 		}
 		return resp, err
 	})
@@ -135,18 +146,20 @@ func FetchAppBasePriceStatus(ctx context.Context, client *asc.Client, scheduleID
 	}
 
 	evaluationNow := now()
-	hasPaidCurrentPrice, currentPriceKnown := ResolveCurrentAppPaidPricing(pages, evaluationNow)
-	status := AppBasePriceStatus{
-		Configured:          true,
-		BaseTerritory:       baseTerritory,
-		HasPrice:            hasCurrentOrScheduledPrice(entries, baseTerritory, evaluationNow),
-		HasPaidCurrentPrice: hasPaidCurrentPrice,
-		CurrentPriceKnown:   currentPriceKnown,
+	var status AppBasePriceStatus
+	if resolvePaidPrice {
+		status.HasPaidCurrentPrice, status.CurrentPriceKnown = ResolveCurrentAppPaidPricing(pages, evaluationNow)
 	}
+	if territoryErr != nil {
+		return status, territoryErr
+	}
+	status.Configured = true
+	status.BaseTerritory = baseTerritory
+	status.HasPrice = hasCurrentOrScheduledPrice(entries, baseTerritory, evaluationNow)
 	if !status.HasPrice && len(entries) < rawPrices {
 		// Some manual prices could not be attributed to a territory, so the base
 		// territory may still have one.
-		return AppBasePriceStatus{}, fmt.Errorf("could not resolve the territory of %d manual price(s)", rawPrices-len(entries))
+		return status, fmt.Errorf("could not resolve the territory of %d manual price(s)", rawPrices-len(entries))
 	}
 	return status, nil
 }

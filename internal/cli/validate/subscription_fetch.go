@@ -29,15 +29,11 @@ var fetchSubscriptionsFn = fetchSubscriptions
 
 func fetchSubscriptions(ctx context.Context, client *asc.Client, appID string) ([]validation.Subscription, error) {
 	ctx = withReadinessRequestGate(ctx)
-	groupsResp, err := doReadinessRequest(ctx, func(requestCtx context.Context) (*asc.SubscriptionGroupsResponse, error) {
-		return client.GetSubscriptionGroups(
-			requestCtx,
-			appID,
-			asc.Limit[asc.SubscriptionGroupsOption](200),
-			asc.WithSubscriptionGroupsInclude([]string{"subscriptionGroupLocalizations"}),
-			asc.WithSubscriptionGroupsLocalizationsLimit(compoundLocalizationLimit),
-		)
-	})
+	groupsResp, err := readWithOptionalIncludes(ctx, client.GetSubscriptionGroups, appID,
+		asc.Limit[asc.SubscriptionGroupsOption](200),
+		asc.WithSubscriptionGroupsInclude([]string{"subscriptionGroupLocalizations"}),
+		asc.WithSubscriptionGroupsLocalizationsLimit(compoundLocalizationLimit),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch subscription groups: %w", err)
 	}
@@ -467,33 +463,29 @@ type resolvedSubscriptionResource struct {
 }
 
 func fetchSubscriptionsForGroupWithCompound(ctx context.Context, client *asc.Client, groupID string) ([]resolvedSubscriptionResource, error) {
-	response, err := doReadinessRequest(ctx, func(requestCtx context.Context) (*asc.SubscriptionsResponse, error) {
-		return client.GetSubscriptions(
-			requestCtx,
-			groupID,
-			asc.Limit[asc.SubscriptionsOption](200),
-			asc.WithSubscriptionsInclude([]string{
-				"images",
-				"prices",
-				"subscriptionLocalizations",
-				"appStoreReviewScreenshot",
-				"subscriptionAvailability",
-				"planAvailabilities",
-				"introductoryOffers",
-				"promotionalOffers",
-				"winBackOffers",
-			}),
-			asc.WithSubscriptionsIncludedLimits(asc.SubscriptionIncludedLimits{
-				Images:             compoundLocalizationLimit,
-				Prices:             compoundLocalizationLimit,
-				Localizations:      compoundLocalizationLimit,
-				PlanAvailabilities: compoundLocalizationLimit,
-				IntroductoryOffers: 1,
-				PromotionalOffers:  1,
-				WinBackOffers:      1,
-			}),
-		)
-	})
+	response, err := readWithOptionalIncludes(ctx, client.GetSubscriptions, groupID,
+		asc.Limit[asc.SubscriptionsOption](200),
+		asc.WithSubscriptionsInclude([]string{
+			"images",
+			"prices",
+			"subscriptionLocalizations",
+			"appStoreReviewScreenshot",
+			"subscriptionAvailability",
+			"planAvailabilities",
+			"introductoryOffers",
+			"promotionalOffers",
+			"winBackOffers",
+		}),
+		asc.WithSubscriptionsIncludedLimits(asc.SubscriptionIncludedLimits{
+			Images:             compoundLocalizationLimit,
+			Prices:             compoundLocalizationLimit,
+			Localizations:      compoundLocalizationLimit,
+			PlanAvailabilities: compoundLocalizationLimit,
+			IntroductoryOffers: 1,
+			PromotionalOffers:  1,
+			WinBackOffers:      1,
+		}),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch subscriptions for group %s: %w", groupID, err)
 	}
@@ -565,8 +557,8 @@ func extractSubscriptionCompoundData(sub asc.Resource[asc.SubscriptionAttributes
 		data.shotResolved = true
 		data.reviewScreenshotStatus = metadataCheckStatus{Verified: true}
 	case compoundLinkageResolved:
-		data.shotResolved = true
 		data.reviewScreenshotID, data.reviewScreenshotAssetDeliveryState, data.reviewScreenshotAssetDeliveryErrors, data.reviewScreenshotStatus = evaluateSubscriptionReviewScreenshot(shot.ID, shot.Attributes)
+		data.shotResolved = data.reviewScreenshotAssetDeliveryState != ""
 	}
 
 	avail, availState := resolveCompoundToOne[asc.SubscriptionAvailabilityAttributes](

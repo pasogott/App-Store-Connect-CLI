@@ -149,17 +149,13 @@ func fetchVersionLocalizationsWithMedia(
 	client *asc.Client,
 	versionID string,
 ) ([]asc.Resource[asc.AppStoreVersionLocalizationAttributes], map[string][]validation.MediaPlacement, error) {
-	firstPage, err := doReadinessRequest(ctx, func(requestCtx context.Context) (*asc.AppStoreVersionLocalizationsResponse, error) {
-		return client.GetAppStoreVersionLocalizations(
-			requestCtx,
-			versionID,
-			asc.Limit[asc.AppStoreVersionLocalizationsOption](mediaCollectionPageLimit),
-			asc.WithAppStoreVersionLocalizationsInclude([]string{"appScreenshotSets", "appPreviewSets", "placements"}),
-			asc.WithAppStoreVersionLocalizationsScreenshotSetsLimit(compoundLocalizationLimit),
-			asc.WithAppStoreVersionLocalizationsPreviewSetsLimit(compoundLocalizationLimit),
-			asc.WithAppStoreVersionLocalizationsPlacementsLimit(compoundLocalizationLimit),
-		)
-	})
+	firstPage, err := readWithOptionalIncludes(ctx, client.GetAppStoreVersionLocalizations, versionID,
+		asc.Limit[asc.AppStoreVersionLocalizationsOption](mediaCollectionPageLimit),
+		asc.WithAppStoreVersionLocalizationsInclude([]string{"appScreenshotSets", "appPreviewSets", "placements"}),
+		asc.WithAppStoreVersionLocalizationsScreenshotSetsLimit(compoundLocalizationLimit),
+		asc.WithAppStoreVersionLocalizationsPreviewSetsLimit(compoundLocalizationLimit),
+		asc.WithAppStoreVersionLocalizationsPlacementsLimit(compoundLocalizationLimit),
+	)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to fetch version localizations: %w", err)
 	}
@@ -176,6 +172,7 @@ func fetchVersionLocalizationsWithMedia(
 			return fmt.Errorf("unexpected version localizations response type %T", page)
 		}
 		included := newIncludedResourceIndex(typed.Included)
+	localizationsLoop:
 		for _, loc := range typed.Data {
 			localizations = append(localizations, loc)
 			resolved, resolvedOK := resolveCompoundToMany[appAssetLibraryPlacementAttributes](
@@ -189,8 +186,14 @@ func fetchVersionLocalizationsWithMedia(
 			}
 			filtered := make([]validation.MediaPlacement, 0, len(resolved))
 			for _, placement := range resolved {
+				if strings.TrimSpace(placement.Attributes.PlacementType) == "" {
+					continue localizationsLoop
+				}
 				if !isVersionMediaPlacementType(placement.Attributes.PlacementType) {
 					continue
+				}
+				if strings.TrimSpace(placement.Attributes.State) == "" {
+					continue localizationsLoop
 				}
 				filtered = append(filtered, validation.MediaPlacement{
 					ID:             placement.ID,
