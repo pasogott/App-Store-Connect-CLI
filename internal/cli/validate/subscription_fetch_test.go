@@ -375,10 +375,10 @@ func TestFetchSubscriptions_CompoundSkipsRedundantCallsAndFallsBackWhereNeeded(t
 						"relationships":{
 							"images":{"data":[],"meta":{"paging":{"total":0,"limit":50}}},
 							"prices":{"data":[],"meta":{"paging":{"total":0,"limit":50}}},
-							"subscriptionLocalizations":{"data":[],"meta":{"paging":{"total":0,"limit":50}}},
+							"subscriptionLocalizations":{"data":[{"type":"subscriptionLocalizations","id":"sloc-2"}],"meta":{"paging":{"total":1,"limit":50}}},
 							"appStoreReviewScreenshot":{"data":{"type":"subscriptionAppStoreReviewScreenshots","id":"shot-2"}},
 							"subscriptionAvailability":{"data":null},
-							"planAvailabilities":{"data":[],"meta":{"paging":{"total":0,"limit":50}}},
+							"planAvailabilities":{"data":[{"type":"subscriptionPlanAvailabilities","id":"plan-2"}],"meta":{"paging":{"total":1,"limit":50}}},
 							"introductoryOffers":{"data":[],"meta":{"paging":{"total":0,"limit":1}}},
 							"promotionalOffers":{"data":[],"meta":{"paging":{"total":0,"limit":1}}},
 							"winBackOffers":{"data":[],"meta":{"paging":{"total":0,"limit":1}}}
@@ -389,7 +389,9 @@ func TestFetchSubscriptions_CompoundSkipsRedundantCallsAndFallsBackWhereNeeded(t
 					{"type":"subscriptionAppStoreReviewScreenshots","id":"shot-1","attributes":{"assetDeliveryState":{"state":"COMPLETE"}}},
 					{"type":"subscriptionAppStoreReviewScreenshots","id":"shot-2","attributes":{}},
 					{"type":"subscriptionAvailabilities","id":"avail-1","attributes":{"availableInNewTerritories":true}},
-					{"type":"subscriptionPlanAvailabilities","id":"plan-1","attributes":{"planType":"UPFRONT","availableInNewTerritories":true}}
+					{"type":"subscriptionPlanAvailabilities","id":"plan-1","attributes":{"planType":"UPFRONT","availableInNewTerritories":true}},
+					{"type":"subscriptionLocalizations","id":"sloc-2","attributes":{"name":"Annual","description":"Annual access"}},
+					{"type":"subscriptionPlanAvailabilities","id":"plan-2","attributes":{"availableInNewTerritories":false}}
 				]
 			}`)
 		case "/v1/subscriptions/sub-unpriced/appStoreReviewScreenshot":
@@ -398,7 +400,12 @@ func TestFetchSubscriptions_CompoundSkipsRedundantCallsAndFallsBackWhereNeeded(t
 			return buildsJSONResponse(http.StatusOK, `{"data":[{"type":"subscriptionPrices","id":"p-1","relationships":{"territory":{"data":{"type":"territories","id":"USA"}}}}]}`)
 		case "/v1/subscriptionAvailabilities/avail-1/availableTerritories":
 			return buildsJSONResponse(http.StatusOK, `{"data":[{"type":"territories","id":"USA"}]}`)
-		case "/v1/subscriptionPlanAvailabilities/plan-1/relationships/availableTerritories":
+		case "/v1/subscriptions/sub-unpriced/subscriptionLocalizations":
+			return buildsJSONResponse(http.StatusOK, `{"data":[{"type":"subscriptionLocalizations","id":"sloc-2","attributes":{"locale":"fr-FR","name":"Annual","description":"Annual access"}}]}`)
+		case "/v1/subscriptions/sub-unpriced/planAvailabilities":
+			return buildsJSONResponse(http.StatusOK, `{"data":[{"type":"subscriptionPlanAvailabilities","id":"plan-2","attributes":{"planType":"UPFRONT","availableInNewTerritories":false}}]}`)
+		case "/v1/subscriptionPlanAvailabilities/plan-1/relationships/availableTerritories",
+			"/v1/subscriptionPlanAvailabilities/plan-2/relationships/availableTerritories":
 			return buildsJSONResponse(http.StatusOK, `{"data":[{"type":"territories","id":"USA"}]}`)
 		default:
 			return nil, fixture.Errorf("unexpected fallback request: %s", req.URL.Path)
@@ -417,7 +424,8 @@ func TestFetchSubscriptions_CompoundSkipsRedundantCallsAndFallsBackWhereNeeded(t
 	if annual.ReviewScreenshotAssetDeliveryState != "FAILED" || monthly.ReviewScreenshotAssetDeliveryState != "COMPLETE" {
 		t.Fatalf("unexpected screenshot states annual=%q monthly=%q", annual.ReviewScreenshotAssetDeliveryState, monthly.ReviewScreenshotAssetDeliveryState)
 	}
-	if annual.ProductID != "pro.annual" || annual.HasImage || annual.PriceCount != 0 || annual.PriceCheckSkipped || annual.ReviewScreenshotCheckSkipped || annual.AvailabilityCheckSkipped || annual.PlanAvailabilityCheckSkipped {
+	if annual.ProductID != "pro.annual" || annual.HasImage || annual.PriceCount != 0 || annual.PriceCheckSkipped || annual.ReviewScreenshotCheckSkipped || annual.AvailabilityCheckSkipped || annual.PlanAvailabilityCheckSkipped ||
+		len(annual.Localizations) != 1 || annual.Localizations[0].Locale != "fr-FR" || len(annual.PlanAvailabilities) != 1 || annual.PlanAvailabilities[0].PlanType != "UPFRONT" {
 		t.Fatalf("unexpected compound annual sub: %+v", annual)
 	}
 	if monthly.ProductID != "pro.monthly" || !monthly.HasImage || monthly.ReviewScreenshotID != "shot-1" || monthly.IntroductoryOfferCount != 1 || monthly.AvailabilityID != "avail-1" || len(monthly.PlanAvailabilities) != 1 {
@@ -428,8 +436,8 @@ func TestFetchSubscriptions_CompoundSkipsRedundantCallsAndFallsBackWhereNeeded(t
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(requests) != 6 {
-		t.Fatalf("expected 6 requests including the missing screenshot state, got %d: %v", len(requests), requests)
+	if len(requests) != 9 {
+		t.Fatalf("expected 9 requests including the missing screenshot state, locale, and plan type, got %d: %v", len(requests), requests)
 	}
 }
 

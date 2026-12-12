@@ -66,7 +66,9 @@ func fetchSubscriptions(ctx context.Context, client *asc.Client, appID string) (
 				included,
 				"subscriptionGroupLocalizations",
 				asc.ResourceTypeSubscriptionGroupLocalizations,
-			); resolved {
+			); resolved && !slices.ContainsFunc(locs, func(loc asc.Resource[asc.SubscriptionGroupLocalizationAttributes]) bool {
+				return strings.TrimSpace(loc.Attributes.Locale) == ""
+			}) {
 				entry.localizations = mapAndSortGroupLocalizations(locs)
 				entry.locsResolved = true
 			}
@@ -540,7 +542,9 @@ func extractSubscriptionCompoundData(sub asc.Resource[asc.SubscriptionAttributes
 		included,
 		"subscriptionLocalizations",
 		asc.ResourceTypeSubscriptionLocalizations,
-	); ok {
+	); ok && !slices.ContainsFunc(locs, func(loc asc.Resource[asc.SubscriptionLocalizationAttributes]) bool {
+		return strings.TrimSpace(loc.Attributes.Locale) == ""
+	}) {
 		data.locsResolved = true
 		data.localizations = mapAndSortSubscriptionLocalizations(locs)
 		data.localizationStatus = metadataCheckStatus{Verified: true}
@@ -588,7 +592,9 @@ func extractSubscriptionCompoundData(sub asc.Resource[asc.SubscriptionAttributes
 		included,
 		"planAvailabilities",
 		asc.ResourceTypeSubscriptionPlanAvailabilities,
-	); ok {
+	); ok && !slices.ContainsFunc(plans, func(plan asc.Resource[asc.SubscriptionPlanAvailabilityAttributes]) bool {
+		return strings.TrimSpace(string(plan.Attributes.PlanType)) == ""
+	}) {
 		if len(plans) == 0 {
 			data.plansResolved = true
 			data.planAvailabilityStatus = metadataCheckStatus{Verified: true}
