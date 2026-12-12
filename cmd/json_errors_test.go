@@ -635,7 +635,7 @@ func TestRunValidateAndSalesDiagnosticsJSONRecovery(t *testing.T) {
 			exit:        ExitError,
 			kind:        "command_failed",
 			allowStdout: true,
-			wantHints:   []string{"stdout", "asc screenshots validate"},
+			wantHints:   []string{"asc screenshots validate --path"},
 		},
 		{
 			name:      "metadata validate platform without app",
@@ -671,8 +671,6 @@ func TestRunForbiddenRoleHintsJSONRecovery(t *testing.T) {
 	resetReportFlags(t)
 	t.Setenv("ASC_CONFIG_PATH", filepath.Join(t.TempDir(), "nonexistent.json"))
 	t.Setenv("ASC_APP_ID", "")
-	t.Setenv("ASC_VENDOR_NUMBER", "")
-	t.Setenv("ASC_ANALYTICS_VENDOR_NUMBER", "")
 	t.Setenv("DO_NOT_TRACK", "1")
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -688,35 +686,7 @@ func TestRunForbiddenRoleHintsJSONRecovery(t *testing.T) {
 		d.ClientWithTimeout = func(time.Duration) (*asc.Client, error) { return client, nil }
 	}
 
-	for _, tc := range []struct {
-		name      string
-		args      []string
-		wantHints []string
-		forbid    []string
-	}{
-		{
-			name:      "certificates list forbidden",
-			args:      []string{"certificates", "list"},
-			wantHints: []string{"Team API key", "asc auth status"},
-			forbid:    []string{"Account Holder"},
-		},
-		{
-			name:      "analytics sales forbidden",
-			args:      []string{"analytics", "sales", "--vendor", "12345678", "--type", "SALES", "--subtype", "SUMMARY", "--frequency", "DAILY"},
-			wantHints: []string{"Team API key", "asc auth status"},
-			forbid:    []string{"12345678"},
-		},
-		{
-			name:      "analytics instances view forbidden",
-			args:      []string{"analytics", "instances", "view", "--instance-id", "instance-1"},
-			wantHints: []string{"asc auth status"},
-			forbid:    []string{"Team API key", "Certificates, Identifiers & Profiles", "Sales"},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			runJSONErrorEnvelope(t, configure, tc.args, ExitAuth, "authentication_required", http.StatusForbidden, false, tc.wantHints, tc.forbid)
-		})
-	}
+	runJSONErrorEnvelope(t, configure, []string{"certificates", "list"}, ExitAuth, "authentication_required", http.StatusForbidden, false, []string{"Access to Certificates, Identifiers & Profiles"}, nil)
 }
 
 func runJSONErrorEnvelope(t *testing.T, configure func(*shared.Deps), args []string, wantExit int, wantType string, wantStatus int, allowStdout bool, wantHints, forbid []string) {

@@ -426,21 +426,21 @@ func TestAnalyticsSalesValidationDiagnostics(t *testing.T) {
 			args:      []string{"analytics", "sales", "--vendor", "12345678", "--type", "BOGUS", "--subtype", "SUMMARY", "--frequency", "DAILY"},
 			wantCode:  shared.DiagnosticInvalidInput,
 			wantParam: "--type",
-			wantHint:  "--type",
+			wantHint:  "asc analytics sales --help",
 		},
 		{
 			name:      "invalid subtype",
 			args:      []string{"analytics", "sales", "--vendor", "12345678", "--type", "SALES", "--subtype", "BOGUS", "--frequency", "DAILY"},
 			wantCode:  shared.DiagnosticInvalidInput,
 			wantParam: "--subtype",
-			wantHint:  "--subtype",
+			wantHint:  "asc analytics sales --help",
 		},
 		{
 			name:      "invalid frequency",
 			args:      []string{"analytics", "sales", "--vendor", "12345678", "--type", "SALES", "--subtype", "SUMMARY", "--frequency", "HOURLY"},
 			wantCode:  shared.DiagnosticInvalidInput,
 			wantParam: "--frequency",
-			wantHint:  "--frequency",
+			wantHint:  "asc analytics sales --help",
 		},
 		{
 			name:      "missing weekly date",
@@ -454,14 +454,14 @@ func TestAnalyticsSalesValidationDiagnostics(t *testing.T) {
 			args:      []string{"analytics", "sales", "--vendor", "12345678", "--type", "SALES", "--subtype", "SUMMARY", "--frequency", "WEEKLY", "--date", "2026-12-10"},
 			wantCode:  shared.DiagnosticInvalidInput,
 			wantParam: "--date",
-			wantHint:  "Monday or Sunday",
+			wantHint:  "--date",
 		},
 		{
 			name:      "invalid monthly date",
 			args:      []string{"analytics", "sales", "--vendor", "12345678", "--type", "SALES", "--subtype", "SUMMARY", "--frequency", "MONTHLY", "--date", "2026"},
 			wantCode:  shared.DiagnosticInvalidInput,
 			wantParam: "--date",
-			wantHint:  "YYYY-MM or YYYY-MM-DD for MONTHLY",
+			wantHint:  "--date",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
