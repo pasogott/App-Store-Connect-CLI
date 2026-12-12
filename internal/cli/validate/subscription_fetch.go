@@ -968,7 +968,7 @@ func fetchSubscriptionPlanAvailabilities(ctx context.Context, client *asc.Client
 
 func fetchSubscriptionPlanAvailabilityTerritories(ctx context.Context, client *asc.Client, planResources []asc.Resource[asc.SubscriptionPlanAvailabilityAttributes]) ([]validation.SubscriptionPlanAvailabilityInfo, metadataCheckStatus, error) {
 	plans := make([]validation.SubscriptionPlanAvailabilityInfo, len(planResources))
-	skipReasons := make([]string, len(planResources))
+	planErrs := make([]error, len(planResources))
 	tasks := make([]readinessTask, 0, len(planResources))
 	for index, plan := range planResources {
 		index := index
@@ -982,11 +982,8 @@ func fetchSubscriptionPlanAvailabilityTerritories(ctx context.Context, client *a
 				if errors.Is(fetchErr, context.Canceled) {
 					return fetchErr
 				}
-				if reason, ok := metadataCheckSkipReason(fetchErr, "subscription plan availability territories"); ok {
-					skipReasons[index] = reason
-					return nil
-				}
-				return fetchErr
+				planErrs[index] = fetchErr
+				return nil
 			}
 			all, fetchErr := asc.PaginateAll(taskCtx, territoryResp, func(_ context.Context, nextURL string) (asc.PaginatedResponse, error) {
 				return doReadinessRequest(taskCtx, func(requestCtx context.Context) (asc.PaginatedResponse, error) {
@@ -997,15 +994,13 @@ func fetchSubscriptionPlanAvailabilityTerritories(ctx context.Context, client *a
 				if errors.Is(fetchErr, context.Canceled) {
 					return fetchErr
 				}
-				if reason, ok := metadataCheckSkipReason(fetchErr, "subscription plan availability territories"); ok {
-					skipReasons[index] = reason
-					return nil
-				}
-				return fetchErr
+				planErrs[index] = fetchErr
+				return nil
 			}
 			links, ok := all.(*asc.LinkagesResponse)
 			if !ok {
-				return fmt.Errorf("unexpected subscription plan territory response type %T", all)
+				planErrs[index] = fmt.Errorf("unexpected subscription plan territory response type %T", all)
+				return nil
 			}
 			territories := make([]string, 0, len(links.Data))
 			for _, territory := range links.Data {
@@ -1025,10 +1020,14 @@ func fetchSubscriptionPlanAvailabilityTerritories(ctx context.Context, client *a
 			return nil, metadataCheckStatus{}, err
 		}
 	}
-	for _, reason := range skipReasons {
-		if reason != "" {
+	for _, planErr := range planErrs {
+		if planErr == nil {
+			continue
+		}
+		if reason, ok := metadataCheckSkipReason(planErr, "subscription plan availability territories"); ok {
 			return nil, metadataCheckStatus{SkipReason: reason}, nil
 		}
+		return nil, metadataCheckStatus{}, planErr
 	}
 	sort.SliceStable(plans, func(i, j int) bool {
 		if plans[i].PlanType != plans[j].PlanType {

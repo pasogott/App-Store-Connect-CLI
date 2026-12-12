@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rudrankriyam/App-Store-Connect-CLI/internal/asc"
 	"github.com/rudrankriyam/App-Store-Connect-CLI/internal/handlertest"
 )
 
@@ -429,5 +430,23 @@ func TestFetchSubscriptions_CompoundSkipsRedundantCallsAndFallsBackWhereNeeded(t
 	defer mu.Unlock()
 	if len(requests) != 6 {
 		t.Fatalf("expected 6 requests including the missing screenshot state, got %d: %v", len(requests), requests)
+	}
+}
+
+func TestFetchSubscriptionPlanAvailabilityTerritories_EarlierPlanSkipWinsOverLaterError(t *testing.T) {
+	client := newBuildsTestClient(t, buildsRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/v1/subscriptionPlanAvailabilities/plan-1/relationships/availableTerritories" {
+			return buildsJSONResponse(http.StatusForbidden, `{"errors":[{"status":"403","code":"FORBIDDEN"}]}`)
+		}
+		return buildsJSONResponse(http.StatusBadRequest, `{"errors":[{"status":"400","code":"PARAMETER_ERROR.INVALID"}]}`)
+	}))
+	plans := []asc.Resource[asc.SubscriptionPlanAvailabilityAttributes]{
+		{Type: asc.ResourceTypeSubscriptionPlanAvailabilities, ID: "plan-1"},
+		{Type: asc.ResourceTypeSubscriptionPlanAvailabilities, ID: "plan-2"},
+	}
+
+	got, status, err := fetchSubscriptionPlanAvailabilityTerritories(withReadinessRequestGate(context.Background()), client, plans)
+	if err != nil || got != nil || status.Verified || !strings.Contains(status.SkipReason, "cannot read") {
+		t.Fatalf("expected plan-1 skip to decide, plans=%v status=%+v err=%v", got, status, err)
 	}
 }
