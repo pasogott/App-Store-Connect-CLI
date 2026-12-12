@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -21,10 +22,22 @@ func readWithOptionalIncludes[T, O any](ctx context.Context, read func(context.C
 		})
 	}
 	page, err := fetch(append([]O{limit}, includes...)...)
-	if ctx.Err() == nil && errors.Is(err, asc.ErrForbidden) && !asc.IsRequiredAgreementError(err) {
+	if compoundReadCanFallBack(ctx, err) {
 		return fetch(limit)
 	}
 	return page, err
+}
+
+// compoundReadCanFallBack reports whether the plain read is worth sending
+// after the read with includes failed. A cancelled run, rejected credentials,
+// an unsigned agreement, a missing parent and a rate limit fail the plain read
+// the same way, so they are returned as they are.
+func compoundReadCanFallBack(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil || asc.IsUnauthorized(err) || asc.IsNotFound(err) || asc.IsRequiredAgreementError(err) {
+		return false
+	}
+	var status interface{ HTTPStatusCode() int }
+	return !errors.As(err, &status) || status.HTTPStatusCode() != http.StatusTooManyRequests
 }
 
 type compoundLinkageState uint8

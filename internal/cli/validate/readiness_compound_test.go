@@ -407,7 +407,7 @@ func TestFetchVersionLocalizationsWithMedia_CompoundSkipsEmptyAndFallsBackOnOver
 }
 
 func TestLocalizationMediaIncludeAccess(t *testing.T) {
-	for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests} {
+	for _, status := range []int{http.StatusForbidden, http.StatusBadRequest, http.StatusInternalServerError, http.StatusTooManyRequests} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			calls := 0
 			client := newBuildsTestClient(t, buildsRoundTripFunc(func(req *http.Request) (*http.Response, error) {
