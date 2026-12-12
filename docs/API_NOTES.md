@@ -45,7 +45,7 @@ Dated maintainer canary transcripts, authenticated browser/source captures, and 
 
 ## Finance Reports
 
-Finance reports use Apple fiscal months (`YYYY-MM`), not calendar months.
+Finance reports use Apple fiscal months (`YYYY-MM`), not calendar months. `YYYY` is the fiscal year and `MM` the period within it, and Apple's fiscal year starts in late September, so a published period can be numbered after the current calendar month: on 2026-12-12, `--date 2027-02` returned the report covering 11/01/2026 to 11/28/2026 and `2027-01` the one covering 09/27/2026 to 10/31/2026. Do not validate `--date` against the calendar.
 
 | API `--report-type` | UI Option | `--region` Code(s) |
 |---|---|---|
