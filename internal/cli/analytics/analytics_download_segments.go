@@ -29,9 +29,9 @@ func validateAnalyticsSegmentDownloadFlags(d *shared.Deps, fs *flag.FlagSet, all
 			return shared.WithDiagnostic(
 				shared.WithJSONRecoveryHint(
 					d.UsageError("--output-dir requires --all-segments"),
-					"Pass --all-segments with --output-dir, or use --output to save a single segment.",
+					"Pass --all-segments with --output-dir, or replace --output-dir with --output and pick one segment with --segment-id.",
 				),
-				shared.DiagnosticInvalidInput,
+				shared.DiagnosticConflictingInput,
 				"--output-dir",
 			)
 		}
@@ -216,7 +216,7 @@ func checkAnalyticsStagingDirectory(parent *os.Root, name string, expected os.Fi
 }
 
 func analyticsOutputDirExists(path string) error {
-	const hint = "Pass a new directory path that does not exist yet to --output-dir, or download a single segment with --segment-id and --output."
+	const hint = "Pass a new directory path that does not exist yet to --output-dir."
 	err := &shared.HintedError{
 		Err:  shared.NewValidationError(fmt.Errorf("output directory already exists: %q", path)),
 		Hint: hint,

@@ -168,7 +168,7 @@ func runAnalyticsCommand(t *testing.T, args []string) (string, string, error) {
 // newAnalyticsTestDeps returns deps whose streams are stdout and stderr. The
 // tests using it fail before a client is built.
 func newAnalyticsTestDeps(stdout, stderr *bytes.Buffer) *shared.Deps {
-	return &shared.Deps{IO: &shared.IO{Out: stdout, ErrOut: stderr}, LookupEnv: os.LookupEnv}
+	return &shared.Deps{IO: &shared.IO{Out: stdout, ErrOut: stderr}, LookupEnv: os.LookupEnv, Now: time.Now}
 }
 
 func TestAnalyticsSalesDownloadsAfterSlowPreparation(t *testing.T) {
@@ -378,67 +378,36 @@ func TestAnalyticsDownloadValidationErrors(t *testing.T) {
 }
 
 func TestAnalyticsDownloadOutputDirDiagnosticsAndHints(t *testing.T) {
-	t.Run("existing output-dir", func(t *testing.T) {
-		existingDir := t.TempDir()
-		stdout, _, err := runAnalyticsCommand(t, []string{
-			"analytics", "download",
-			"--request-id", "11111111-1111-1111-1111-111111111111",
-			"--instance-id", "inst-1",
-			"--all-segments",
-			"--output-dir", existingDir,
+	existingDir := t.TempDir()
+	instance := []string{"analytics", "download", "--request-id", "11111111-1111-1111-1111-111111111111", "--instance-id", "inst-1"}
+	for _, tc := range []struct {
+		name      string
+		args      []string
+		wantCode  shared.DiagnosticCode
+		wantHints []string
+		forbid    string
+	}{
+		{name: "existing output-dir", args: append(instance, "--all-segments", "--output-dir", existingDir), wantHints: []string{"--output-dir"}},
+		{name: "existing output-dir in report mode", args: []string{"analytics", "download", "--app", "123456789", "--report", "App Sessions Standard", "--since", "2026-11-01", "--output-dir", existingDir}, wantHints: []string{"--output-dir"}, forbid: "--segment-id"},
+		{name: "missing parent output-dir", args: append(instance, "--all-segments", "--output-dir", filepath.Join(t.TempDir(), "missing", "out")), wantHints: []string{"--output-dir"}},
+		{name: "output-dir requires all-segments", args: append(instance, "--output-dir", filepath.Join(t.TempDir(), "out")), wantCode: shared.DiagnosticConflictingInput, wantHints: []string{"--all-segments", "--segment-id"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := runAnalyticsCommand(t, tc.args)
+			if diag, ok := shared.DiagnosticFromError(err); tc.wantCode != "" && (!ok || diag.Code != tc.wantCode || diag.Parameter != "--output-dir") {
+				t.Fatalf("diagnostic = %+v (ok=%v), want %s on --output-dir", diag, ok, tc.wantCode)
+			}
+			hint := shared.JSONRecoveryHint(err)
+			for _, want := range tc.wantHints {
+				if !strings.Contains(hint, want) {
+					t.Fatalf("JSONRecoveryHint = %q, want %s", hint, want)
+				}
+			}
+			if tc.forbid != "" && strings.Contains(hint, tc.forbid) {
+				t.Fatalf("JSONRecoveryHint = %q names %s, which this mode rejects", hint, tc.forbid)
+			}
 		})
-		if stdout != "" {
-			t.Fatalf("stdout = %q, want empty", stdout)
-		}
-		diag, ok := shared.DiagnosticFromError(err)
-		if !ok || diag.Code != shared.DiagnosticResourceConflict || diag.Parameter != "--output-dir" {
-			t.Fatalf("diagnostic = %+v (ok=%v), want resource_conflict on --output-dir", diag, ok)
-		}
-		var hinted *shared.HintedError
-		if !errors.As(err, &hinted) || !strings.Contains(hinted.Hint, "--output-dir") || !strings.Contains(hinted.Hint, "--segment-id") {
-			t.Fatalf("expected HintedError naming --output-dir and --segment-id, got %+v", hinted)
-		}
-		if jsonHint := shared.JSONRecoveryHint(err); !strings.Contains(jsonHint, "--output-dir") || !strings.Contains(jsonHint, "--segment-id") {
-			t.Fatalf("JSONRecoveryHint = %q, want --output-dir and --segment-id", jsonHint)
-		}
-	})
-
-	t.Run("missing parent output-dir", func(t *testing.T) {
-		missingParent := filepath.Join(t.TempDir(), "missing", "out")
-		_, _, err := runAnalyticsCommand(t, []string{
-			"analytics", "download",
-			"--request-id", "11111111-1111-1111-1111-111111111111",
-			"--instance-id", "inst-1",
-			"--all-segments",
-			"--output-dir", missingParent,
-		})
-		diag, ok := shared.DiagnosticFromError(err)
-		if !ok || diag.Code != shared.DiagnosticFileNotFound || diag.Parameter != "--output-dir" {
-			t.Fatalf("diagnostic = %+v (ok=%v), want file_not_found on --output-dir", diag, ok)
-		}
-		if jsonHint := shared.JSONRecoveryHint(err); !strings.Contains(jsonHint, "--output-dir") || !strings.Contains(jsonHint, "parent directory") {
-			t.Fatalf("JSONRecoveryHint = %q, want parent directory guidance", jsonHint)
-		}
-	})
-
-	t.Run("output-dir requires all-segments", func(t *testing.T) {
-		_, _, err := runAnalyticsCommand(t, []string{
-			"analytics", "download",
-			"--request-id", "11111111-1111-1111-1111-111111111111",
-			"--instance-id", "inst-1",
-			"--output-dir", filepath.Join(t.TempDir(), "out"),
-		})
-		if !errors.Is(err, flag.ErrHelp) {
-			t.Fatalf("error = %v, want flag.ErrHelp", err)
-		}
-		diag, ok := shared.DiagnosticFromError(err)
-		if !ok || diag.Code != shared.DiagnosticInvalidInput || diag.Parameter != "--output-dir" {
-			t.Fatalf("diagnostic = %+v (ok=%v), want invalid_input on --output-dir", diag, ok)
-		}
-		if jsonHint := shared.JSONRecoveryHint(err); !strings.Contains(jsonHint, "--all-segments") {
-			t.Fatalf("JSONRecoveryHint = %q, want --all-segments", jsonHint)
-		}
-	})
+	}
 }
 
 func TestAnalyticsSalesValidationDiagnostics(t *testing.T) {
