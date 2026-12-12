@@ -2,7 +2,9 @@ package validate
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
@@ -11,6 +13,19 @@ import (
 )
 
 const compoundLocalizationLimit = 50
+
+func readWithOptionalIncludes[T, O any](ctx context.Context, read func(context.Context, string, ...O) (T, error), id string, limit O, includes ...O) (T, error) {
+	fetch := func(opts ...O) (T, error) {
+		return doReadinessRequest(ctx, func(requestCtx context.Context) (T, error) {
+			return read(requestCtx, id, opts...)
+		})
+	}
+	page, err := fetch(append([]O{limit}, includes...)...)
+	if ctx.Err() == nil && errors.Is(err, asc.ErrForbidden) && !asc.IsRequiredAgreementError(err) {
+		return fetch(limit)
+	}
+	return page, err
+}
 
 type compoundLinkageState uint8
 
@@ -175,6 +190,30 @@ func compoundToManyIDs(relationships json.RawMessage, name string, resourceType 
 		return nil, false
 	}
 	return ids, true
+}
+
+func resolveCompoundToManyPresence(relationships json.RawMessage, name string, resourceType asc.ResourceType) (int, bool) {
+	relationship, ok := compoundRelationship(relationships, name)
+	if !ok || len(bytes.TrimSpace(relationship.Data)) == 0 || bytes.Equal(bytes.TrimSpace(relationship.Data), []byte("null")) {
+		return 0, false
+	}
+
+	var linkages []asc.ResourceData
+	if err := json.Unmarshal(relationship.Data, &linkages); err != nil {
+		return 0, false
+	}
+	for _, linkage := range linkages {
+		if linkage.Type != resourceType || strings.TrimSpace(linkage.ID) == "" {
+			return 0, false
+		}
+	}
+	if len(linkages) > 0 {
+		return len(linkages), true
+	}
+	if !compoundRelationshipIsComplete(relationship.Meta, 0) {
+		return 0, false
+	}
+	return 0, true
 }
 
 type rawCompoundRelationship struct {

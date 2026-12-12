@@ -5,7 +5,9 @@ import (
 	"errors"
 	"flag"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	rootcmd "github.com/rudrankriyam/App-Store-Connect-CLI/cmd"
@@ -34,10 +36,29 @@ func TestValidateDefaultsToEditableVersionWhenVersionOmitted(t *testing.T) {
 	fixture.versionsByQuery = map[string]string{
 		editableVersionStateQuery: `{"data":[{"type":"appStoreVersions","id":"ver-1","attributes":{"platform":"IOS","versionString":"1.0","appVersionState":"PREPARE_FOR_SUBMISSION","createdDate":"2026-02-01T00:00:00Z","copyright":"2026 Test Company"}}],"links":{"next":""}}`,
 	}
+	var mu sync.Mutex
+	var versionIncludes []string
+	fixture.requestObserver = func(req *http.Request) {
+		if req.URL.Path == "/v1/appStoreVersions/ver-1" {
+			mu.Lock()
+			versionIncludes = append(versionIncludes, req.URL.Query().Get("include"))
+			mu.Unlock()
+		}
+	}
 
 	stdout, stderr, runErr := runValidateWithFixture(t, fixture, "validate", "--app", "app-1", "--output", "json")
 	if runErr != nil {
 		t.Fatalf("Run() error = %v", runErr)
+	}
+	if !slices.Equal(versionIncludes, []string{"build,appStoreReviewDetail"}) {
+		t.Fatalf("default version reads = %q, want one read without the ownership include", versionIncludes)
+	}
+	versionIncludes = nil
+	if _, _, err := runValidateWithFixture(t, fixture, "validate", "--app", "app-1", "--version-id", "ver-1", "--output", "json"); err != nil {
+		t.Fatalf("Run() with --version-id error = %v", err)
+	}
+	if !slices.Equal(versionIncludes, []string{"app,build,appStoreReviewDetail"}) {
+		t.Fatalf("explicit version reads = %q, want one ownership-verifying read", versionIncludes)
 	}
 	wantNote := "Using version 1.0 (PREPARE_FOR_SUBMISSION) for platform IOS; pass --version to override\n"
 	if stderr != wantNote {

@@ -1,4 +1,4 @@
-package validate
+package pricing
 
 import (
 	"encoding/json"
@@ -20,7 +20,7 @@ func TestCurrentAppPaidPricingEvidenceUsesLatestActiveManualPrice(t *testing.T) 
 		]`),
 	}
 
-	paid, known := currentAppPaidPricingEvidence([]*asc.AppPricesResponse{page}, time.Date(2026, time.August, 29, 0, 0, 0, 0, time.UTC))
+	paid, known := ResolveCurrentAppPaidPricing([]*asc.AppPricesResponse{page}, time.Date(2026, time.August, 29, 0, 0, 0, 0, time.UTC))
 	if !known || !paid {
 		t.Fatalf("pricing evidence = paid %t known %t, want paid and known", paid, known)
 	}
@@ -36,7 +36,7 @@ func TestCurrentAppPaidPricingEvidenceRecognizesCurrentFreePrice(t *testing.T) {
 		]`),
 	}
 
-	paid, known := currentAppPaidPricingEvidence([]*asc.AppPricesResponse{page}, time.Date(2026, time.August, 29, 0, 0, 0, 0, time.UTC))
+	paid, known := ResolveCurrentAppPaidPricing([]*asc.AppPricesResponse{page}, time.Date(2026, time.August, 29, 0, 0, 0, 0, time.UTC))
 	if !known || paid {
 		t.Fatalf("pricing evidence = paid %t known %t, want free and known", paid, known)
 	}
@@ -49,7 +49,7 @@ func TestCurrentAppPaidPricingEvidenceFailsClosedOnIncompleteCurrentPrice(t *tes
 		},
 	}
 
-	paid, known := currentAppPaidPricingEvidence([]*asc.AppPricesResponse{page}, time.Date(2026, time.August, 29, 0, 0, 0, 0, time.UTC))
+	paid, known := ResolveCurrentAppPaidPricing([]*asc.AppPricesResponse{page}, time.Date(2026, time.August, 29, 0, 0, 0, 0, time.UTC))
 	if paid || known {
 		t.Fatalf("pricing evidence = paid %t known %t, want unknown", paid, known)
 	}
@@ -79,7 +79,7 @@ func TestCurrentAppPaidPricingEvidenceDateBoundaries(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			paid, known := currentAppPaidPricingEvidence([]*asc.AppPricesResponse{page}, test.now)
+			paid, known := ResolveCurrentAppPaidPricing([]*asc.AppPricesResponse{page}, test.now)
 			if !known || paid != test.wantPaid {
 				t.Fatalf("pricing evidence = paid %t known %t, want paid %t and known", paid, known, test.wantPaid)
 			}
