@@ -230,9 +230,9 @@ func TestFetchVersionReadinessData_MissingOrAmbiguousMemberFallsBackOnlyForRevie
 				}
 			}))
 
-			result, err := fetchVersionReadinessData(withReadinessRequestGate(context.Background()), client, "ver-1", nil)
+			result, err := fetchVersionReadinessDataWithBinding(withReadinessRequestGate(context.Background()), client, "ver-1", nil, "", "", false)
 			if err != nil {
-				t.Fatalf("fetchVersionReadinessData() error = %v", err)
+				t.Fatalf("fetchVersionReadinessDataWithBinding() error = %v", err)
 			}
 			if result.reviewDetails != nil {
 				t.Fatalf("expected NotFound fallback to preserve absent review details, got %+v", result.reviewDetails)

@@ -44,13 +44,10 @@ type mediaDeliveryData struct {
 	gaps        []validation.MediaReadGap
 }
 
-// fetchMediaDelivery reads the media that fetchScreenshotSets does not cover.
-// A read failure becomes a per-locale gap so one unreadable source reports as
-// unverified instead of aborting the report or reading as delivered.
-func fetchMediaDelivery(ctx context.Context, client *asc.Client, localizations []asc.Resource[asc.AppStoreVersionLocalizationAttributes]) (mediaDeliveryData, error) {
-	return fetchMediaDeliveryWithPlacements(ctx, client, localizations, nil)
-}
-
+// fetchMediaDeliveryWithPlacements reads the media that fetchScreenshotSets
+// does not cover. A read failure becomes a per-locale gap so one unreadable
+// source reports as unverified instead of aborting the report or reading as
+// delivered.
 func fetchMediaDeliveryWithPlacements(
 	ctx context.Context,
 	client *asc.Client,

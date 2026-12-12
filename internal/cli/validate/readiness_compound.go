@@ -38,10 +38,6 @@ type appInfoReadinessData struct {
 	included             includedResourceIndex
 }
 
-func fetchVersionReadinessData(ctx context.Context, client *asc.Client, versionID string, suppliedBuild *validation.Build) (versionReadinessData, error) {
-	return fetchVersionReadinessDataWithBinding(ctx, client, versionID, suppliedBuild, "", "", false)
-}
-
 func fetchVersionReadinessDataWithBinding(
 	ctx context.Context,
 	client *asc.Client,

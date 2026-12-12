@@ -71,9 +71,9 @@ func TestFetchMediaDelivery_ReadsEveryPageAndPrefersVideoState(t *testing.T) {
 		return buildsJSONResponse(http.StatusNotFound, `{"errors":[{"status":"404"}]}`)
 	}))
 
-	data, err := fetchMediaDelivery(context.Background(), client, mediaDeliveryLocalizations("loc-1"))
+	data, err := fetchMediaDeliveryWithPlacements(context.Background(), client, mediaDeliveryLocalizations("loc-1"), nil)
 	if err != nil {
-		t.Fatalf("fetchMediaDelivery() error = %v", err)
+		t.Fatalf("fetchMediaDeliveryWithPlacements() error = %v", err)
 	}
 	if len(data.gaps) != 0 {
 		t.Fatalf("unexpected read gaps: %+v", data.gaps)
@@ -140,9 +140,9 @@ func TestFetchMediaDelivery_ReportsUnreadSourcesPerLocale(t *testing.T) {
 				return buildsJSONResponse(http.StatusOK, `{"data":[]}`)
 			}))
 
-			data, err := fetchMediaDelivery(context.Background(), client, mediaDeliveryLocalizations("loc-good", "loc-bad"))
+			data, err := fetchMediaDeliveryWithPlacements(context.Background(), client, mediaDeliveryLocalizations("loc-good", "loc-bad"), nil)
 			if err != nil {
-				t.Fatalf("fetchMediaDelivery() error = %v", err)
+				t.Fatalf("fetchMediaDeliveryWithPlacements() error = %v", err)
 			}
 			if len(data.gaps) != 1 {
 				t.Fatalf("gaps = %+v, want one", data.gaps)
@@ -163,7 +163,7 @@ func TestFetchMediaDelivery_PropagatesCancellation(t *testing.T) {
 		return nil, context.Canceled
 	}))
 
-	if _, err := fetchMediaDelivery(context.Background(), client, mediaDeliveryLocalizations("loc-1")); !errors.Is(err, context.Canceled) {
+	if _, err := fetchMediaDeliveryWithPlacements(context.Background(), client, mediaDeliveryLocalizations("loc-1"), nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want context canceled", err)
 	}
 }
@@ -177,8 +177,8 @@ func TestFetchMediaDelivery_StaysWithinReadinessConcurrency(t *testing.T) {
 		return buildsJSONResponse(http.StatusOK, `{"data":[]}`)
 	}))
 
-	if _, err := fetchMediaDelivery(context.Background(), client, mediaDeliveryLocalizations("a", "b", "c", "d", "e", "f")); err != nil {
-		t.Fatalf("fetchMediaDelivery() error = %v", err)
+	if _, err := fetchMediaDeliveryWithPlacements(context.Background(), client, mediaDeliveryLocalizations("a", "b", "c", "d", "e", "f"), nil); err != nil {
+		t.Fatalf("fetchMediaDeliveryWithPlacements() error = %v", err)
 	}
 	if got := tracker.max.Load(); got > readinessConcurrencyLimit {
 		t.Fatalf("maximum in-flight requests = %d, want <= %d", got, readinessConcurrencyLimit)
