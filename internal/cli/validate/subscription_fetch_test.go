@@ -355,7 +355,7 @@ func TestFetchSubscriptions_CompoundSkipsRedundantCallsAndFallsBackWhereNeeded(t
 		case "/v1/apps/app-1/subscriptionGroups":
 			return buildsJSONResponse(http.StatusOK, `{
 				"data":[{"type":"subscriptionGroups","id":"group-1","attributes":{"referenceName":"Group 1"},
-					"relationships":{"subscriptionGroupLocalizations":{"data":[{"type":"subscriptionGroupLocalizations","id":"gloc-1"}],"meta":{"paging":{"total":1,"limit":50}}}}}],
+					"relationships":{"subscriptionGroupLocalizations":{"data":[{"type":"subscriptionGroupLocalizations","id":"gloc-1"}],"meta":{"paging":{"total":2,"limit":50}}}}}],
 				"included":[{"type":"subscriptionGroupLocalizations","id":"gloc-1","attributes":{"locale":"en-US","name":"Pro Group"}}]
 			}`)
 		case "/v1/subscriptionGroups/group-1/subscriptions":
@@ -402,6 +402,11 @@ func TestFetchSubscriptions_CompoundSkipsRedundantCallsAndFallsBackWhereNeeded(t
 			return buildsJSONResponse(http.StatusOK, `{"data":[{"type":"subscriptionPrices","id":"p-1","relationships":{"territory":{"data":{"type":"territories","id":"USA"}}}}]}`)
 		case "/v1/subscriptionAvailabilities/avail-1/availableTerritories":
 			return buildsJSONResponse(http.StatusOK, `{"data":[{"type":"territories","id":"USA"}]}`)
+		case "/v1/subscriptionGroups/group-1/subscriptionGroupLocalizations":
+			return buildsJSONResponse(http.StatusOK, `{"data":[
+				{"type":"subscriptionGroupLocalizations","id":"gloc-1","attributes":{"locale":"en-US","name":"Pro Group"}},
+				{"type":"subscriptionGroupLocalizations","id":"gloc-2","attributes":{"locale":"fr-FR","name":"Groupe Pro"}}
+			]}`)
 		case "/v1/subscriptions/sub-unpriced/subscriptionLocalizations":
 			return buildsJSONResponse(http.StatusOK, `{"data":[{"type":"subscriptionLocalizations","id":"sloc-2","attributes":{"locale":"fr-FR","name":"Annual","description":"Annual access"}}]}`)
 		case "/v1/subscriptions/sub-unpriced/planAvailabilities":
@@ -433,7 +438,7 @@ func TestFetchSubscriptions_CompoundSkipsRedundantCallsAndFallsBackWhereNeeded(t
 	if monthly.ProductID != "pro.monthly" || !monthly.HasImage || monthly.ReviewScreenshotID != "shot-1" || monthly.IntroductoryOfferCount != 1 || monthly.AvailabilityID != "avail-1" || len(monthly.PlanAvailabilities) != 1 {
 		t.Fatalf("unexpected compound monthly sub: %+v", monthly)
 	}
-	if len(monthly.GroupLocalizations) != 1 || monthly.GroupLocalizations[0].Name != "Pro Group" {
+	if len(monthly.GroupLocalizations) != 2 || monthly.GroupLocalizations[0].Locale != "en-US" || monthly.GroupLocalizations[1].Locale != "fr-FR" {
 		t.Fatalf("unexpected group localizations: %+v", monthly.GroupLocalizations)
 	}
 	mu.Lock()
@@ -446,8 +451,8 @@ func TestFetchSubscriptions_CompoundSkipsRedundantCallsAndFallsBackWhereNeeded(t
 			t.Fatalf("%s query = %q, want %q", path, got, want)
 		}
 	}
-	if len(requests) != 9 {
-		t.Fatalf("expected 9 requests including the missing screenshot state, locale, and plan type, got %d: %v", len(requests), requests)
+	if len(requests) != 10 {
+		t.Fatalf("expected 10 requests including the truncated group localizations, missing screenshot state, locale, and plan type, got %d: %v", len(requests), requests)
 	}
 }
 
