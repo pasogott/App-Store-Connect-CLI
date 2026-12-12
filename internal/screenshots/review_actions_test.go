@@ -1041,6 +1041,33 @@ func TestApproveReview_ManifestApprovalPathFromAnotherLocation(t *testing.T) {
 	}
 }
 
+func TestApproveReview_RelocatedTreeVerifiesMovedImages(t *testing.T) {
+	generated := filepath.Join(t.TempDir(), "generated")
+	req := ReviewRequest{FramedDir: filepath.Join(generated, "framed"), OutputDir: filepath.Join(generated, "review")}
+	for _, dir := range []string{req.FramedDir, req.OutputDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeReviewImage(t, filepath.Join(req.FramedDir, "home.png"), 10, 10)
+	if _, err := GenerateReview(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	moved := filepath.Join(filepath.Dir(generated), "moved")
+	if err := os.Rename(generated, moved); err != nil {
+		t.Fatal(err)
+	}
+
+	approve := ReviewApproveRequest{OutputDir: filepath.Join(moved, "review"), ScreenshotID: "home"}
+	if result, err := ApproveReview(t.Context(), approve); err != nil || result.TotalApproved != 1 {
+		t.Fatalf("ApproveReview() after moving the tree = %+v, %v, want home approved", result, err)
+	}
+	writeReviewImage(t, filepath.Join(moved, "framed", "home.png"), 11, 10)
+	if _, err := ApproveReview(t.Context(), approve); err == nil {
+		t.Fatal("ApproveReview() accepted an image replaced after the review was generated")
+	}
+}
+
 func TestApproveReview_RequiresSelector(t *testing.T) {
 	outputDir := t.TempDir()
 	manifestPath := filepath.Join(outputDir, defaultReviewManifestName)
