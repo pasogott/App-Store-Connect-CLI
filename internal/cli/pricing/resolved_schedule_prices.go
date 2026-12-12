@@ -39,31 +39,59 @@ func fetchResolvedAppSchedulePrices(
 		limit = 200
 	}
 
-	candidates := make(map[string]resolvedAppPriceCandidate)
+	sources := []struct {
+		name  string
+		fetch appSchedulePriceFetcher
+	}{
+		{"manual", client.GetAppPriceScheduleManualPrices},
+		{"automatic", client.GetAppPriceScheduleAutomaticPrices},
+	}
 	surface = strings.TrimSpace(surface)
-	includeSibling := strings.TrimSpace(nextURL) == ""
-
 	switch surface {
 	case "manual":
-		if err := consumeResolvedAppSchedulePrices(ctx, scheduleID, nextURL, limit, now, candidates, client.GetAppPriceScheduleManualPrices, requireComplete); err != nil {
-			return nil, fmt.Errorf("fetch manual prices: %w", err)
-		}
-		if includeSibling {
-			if err := consumeResolvedAppSchedulePrices(ctx, scheduleID, "", limit, now, candidates, client.GetAppPriceScheduleAutomaticPrices, requireComplete); err != nil {
-				return nil, fmt.Errorf("fetch automatic prices: %w", err)
-			}
-		}
 	case "automatic":
-		if err := consumeResolvedAppSchedulePrices(ctx, scheduleID, nextURL, limit, now, candidates, client.GetAppPriceScheduleAutomaticPrices, requireComplete); err != nil {
-			return nil, fmt.Errorf("fetch automatic prices: %w", err)
-		}
-		if includeSibling {
-			if err := consumeResolvedAppSchedulePrices(ctx, scheduleID, "", limit, now, candidates, client.GetAppPriceScheduleManualPrices, requireComplete); err != nil {
-				return nil, fmt.Errorf("fetch manual prices: %w", err)
-			}
-		}
+		sources[0], sources[1] = sources[1], sources[0]
 	default:
 		return nil, fmt.Errorf("unknown app price surface %q", surface)
+	}
+	if strings.TrimSpace(nextURL) != "" {
+		sources = sources[:1]
+	}
+
+	opts := []asc.AppPriceSchedulePricesOption{
+		asc.Limit[asc.AppPriceSchedulePricesOption](limit),
+		asc.NextURL[asc.AppPriceSchedulePricesOption](nextURL),
+		asc.WithAppPriceSchedulePricesInclude([]string{"appPricePoint", "territory"}),
+		asc.WithAppPriceSchedulePricesFields([]string{"manual", "startDate", "endDate", "appPricePoint", "territory"}),
+		asc.WithAppPriceSchedulePricesPricePointFields([]string{"customerPrice", "proceeds", "territory"}),
+		asc.WithAppPriceSchedulePricesTerritoryFields([]string{"currency"}),
+	}
+
+	candidates := make(map[string]resolvedAppPriceCandidate)
+	for i, source := range sources {
+		firstPage, err := source.fetch(ctx, scheduleID, opts...)
+		if err != nil {
+			if i == 0 {
+				err = initialSchedulePriceError{err}
+			}
+			return nil, fmt.Errorf("fetch %s prices: %w", source.name, err)
+		}
+		err = asc.PaginateEach(ctx, firstPage, func(ctx context.Context, next string) (asc.PaginatedResponse, error) {
+			nextURL, err := shared.MergeNextURLQuery(next, appSchedulePricesQuery(limit))
+			if err != nil {
+				return nil, err
+			}
+			return source.fetch(ctx, scheduleID, asc.NextURL[asc.AppPriceSchedulePricesOption](nextURL))
+		}, func(page asc.PaginatedResponse) error {
+			resp, ok := page.(*asc.AppPricesResponse)
+			if !ok {
+				return fmt.Errorf("unexpected app prices response type %T", page)
+			}
+			return consumeResolvedAppPricePage(candidates, resp, now, requireComplete)
+		})
+		if err != nil {
+			return nil, fmt.Errorf("fetch %s prices: %w", source.name, err)
+		}
 	}
 
 	rows := make([]shared.ResolvedPriceRow, 0, len(candidates))
@@ -75,45 +103,6 @@ func fetchResolvedAppSchedulePrices(
 	}
 	shared.SortResolvedPrices(rows)
 	return &shared.ResolvedPricesResult{Prices: rows}, nil
-}
-
-func consumeResolvedAppSchedulePrices(
-	ctx context.Context,
-	scheduleID string,
-	nextURL string,
-	limit int,
-	now time.Time,
-	candidates map[string]resolvedAppPriceCandidate,
-	fetch appSchedulePriceFetcher,
-	requireComplete bool,
-) error {
-	opts := []asc.AppPriceSchedulePricesOption{
-		asc.Limit[asc.AppPriceSchedulePricesOption](limit),
-		asc.NextURL[asc.AppPriceSchedulePricesOption](nextURL),
-		asc.WithAppPriceSchedulePricesInclude([]string{"appPricePoint", "territory"}),
-		asc.WithAppPriceSchedulePricesFields([]string{"manual", "startDate", "endDate", "appPricePoint", "territory"}),
-		asc.WithAppPriceSchedulePricesPricePointFields([]string{"customerPrice", "proceeds", "territory"}),
-		asc.WithAppPriceSchedulePricesTerritoryFields([]string{"currency"}),
-	}
-
-	firstPage, err := fetch(ctx, scheduleID, opts...)
-	if err != nil {
-		return initialSchedulePriceError{err}
-	}
-
-	return asc.PaginateEach(ctx, firstPage, func(ctx context.Context, next string) (asc.PaginatedResponse, error) {
-		nextURL, err := shared.MergeNextURLQuery(next, appSchedulePricesQuery(limit))
-		if err != nil {
-			return nil, err
-		}
-		return fetch(ctx, scheduleID, asc.NextURL[asc.AppPriceSchedulePricesOption](nextURL))
-	}, func(page asc.PaginatedResponse) error {
-		resp, ok := page.(*asc.AppPricesResponse)
-		if !ok {
-			return fmt.Errorf("unexpected app prices response type %T", page)
-		}
-		return consumeResolvedAppPricePage(candidates, resp, now, requireComplete)
-	})
 }
 
 func appSchedulePricesQuery(limit int) url.Values {
