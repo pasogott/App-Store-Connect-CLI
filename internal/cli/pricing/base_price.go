@@ -2,7 +2,6 @@ package pricing
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math/big"
 	"strings"
@@ -113,7 +112,7 @@ func FetchAppBasePriceStatus(ctx context.Context, client *asc.Client, scheduleID
 			return AppBasePriceStatus{}, nil
 		}
 		territoryErr = fmt.Errorf("get base territory: %w", territoryErr)
-		if !errors.Is(territoryErr, asc.ErrForbidden) || asc.IsRequiredAgreementError(territoryErr) {
+		if asc.IsRequiredAgreementError(territoryErr) {
 			return AppBasePriceStatus{}, territoryErr
 		}
 	} else {

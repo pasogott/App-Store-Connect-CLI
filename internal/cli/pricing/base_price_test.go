@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -41,12 +42,12 @@ func TestHasCurrentOrScheduledPrice(t *testing.T) {
 }
 
 func TestFetchAppBasePriceStatus_ResolvesCurrentPaidPriceFromManualPrices(t *testing.T) {
-	denyTerritory := false
+	territoryStatus := http.StatusOK
 	client := currentPriceClient(t, func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Path {
 		case "/v1/appPriceSchedules/sched-1/baseTerritory":
-			if denyTerritory {
-				return &http.Response{StatusCode: http.StatusForbidden, Body: io.NopCloser(strings.NewReader(`{"errors":[{"status":"403","code":"FORBIDDEN"}]}`))}, nil
+			if territoryStatus != http.StatusOK {
+				return &http.Response{StatusCode: territoryStatus, Body: io.NopCloser(strings.NewReader(`{"errors":[{"status":"` + strconv.Itoa(territoryStatus) + `"}]}`))}, nil
 			}
 			return &http.Response{
 				StatusCode: http.StatusOK,
@@ -81,9 +82,10 @@ func TestFetchAppBasePriceStatus_ResolvesCurrentPaidPriceFromManualPrices(t *tes
 	if !status.Configured || status.BaseTerritory != "USA" || !status.HasPrice || !status.CurrentPriceKnown || !status.HasPaidCurrentPrice {
 		t.Fatalf("unexpected base price status: %+v", status)
 	}
-	denyTerritory = true
-	status, err = FetchAppBasePriceStatus(context.Background(), client, "sched-1", nil, now, true)
-	if err == nil || status.BaseTerritory != "" || status.HasPrice || !status.CurrentPriceKnown || !status.HasPaidCurrentPrice {
-		t.Fatalf("expected paid price alongside base territory error, status=%+v err=%v", status, err)
+	for _, territoryStatus = range []int{http.StatusForbidden, http.StatusInternalServerError} {
+		status, err = FetchAppBasePriceStatus(context.Background(), client, "sched-1", nil, now, true)
+		if err == nil || status.BaseTerritory != "" || status.HasPrice || !status.CurrentPriceKnown || !status.HasPaidCurrentPrice {
+			t.Fatalf("territory %d: expected paid price alongside base territory error, status=%+v err=%v", territoryStatus, status, err)
+		}
 	}
 }
