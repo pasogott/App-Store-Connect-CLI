@@ -177,34 +177,40 @@ func TestBuildsInfoInvalidIncludeExposesDiagnosticAndJSONHint(t *testing.T) {
 
 func TestBuildsRelatedViewDirectBuildIDNotFoundRecovery(t *testing.T) {
 	t.Setenv("ASC_APP_ID", "")
+	t.Setenv("ASC_MAX_RETRIES", "0")
 	for _, tc := range []struct {
-		name             string
-		buildID          string
-		path             string
-		kind             string
-		buildExists      bool
-		expectBuildProbe bool
-		wantRecovery     bool
-		command          func(*shared.Deps) *ffcli.Command
+		name         string
+		buildID      string
+		path         string
+		kind         string
+		probeStatus  int
+		wantRecovery bool
+		command      func(*shared.Deps) *ffcli.Command
 	}{
 		{
-			name:             "build-beta-detail view missing build",
-			buildID:          "missing-build",
-			path:             "/v1/builds/missing-build/buildBetaDetail",
-			kind:             "buildBetaDetails",
-			expectBuildProbe: true,
-			wantRecovery:     true,
-			command:          newBuildsBuildBetaDetailViewCommand,
+			name:         "build-beta-detail view missing build",
+			buildID:      "missing-build",
+			path:         "/v1/builds/missing-build/buildBetaDetail",
+			kind:         "buildBetaDetails",
+			probeStatus:  http.StatusNotFound,
+			wantRecovery: true,
+			command:      newBuildsBuildBetaDetailViewCommand,
 		},
 		{
-			name:             "build-beta-detail view existing build missing related detail",
-			buildID:          "existing-build",
-			path:             "/v1/builds/existing-build/buildBetaDetail",
-			kind:             "buildBetaDetails",
-			buildExists:      true,
-			expectBuildProbe: true,
-			wantRecovery:     false,
-			command:          newBuildsBuildBetaDetailViewCommand,
+			name:        "build-beta-detail view existing build missing related detail",
+			buildID:     "existing-build",
+			path:        "/v1/builds/existing-build/buildBetaDetail",
+			kind:        "buildBetaDetails",
+			probeStatus: http.StatusOK,
+			command:     newBuildsBuildBetaDetailViewCommand,
+		},
+		{
+			name:        "build-beta-detail view failed build probe",
+			buildID:     "unknown-build",
+			path:        "/v1/builds/unknown-build/buildBetaDetail",
+			kind:        "buildBetaDetails",
+			probeStatus: http.StatusInternalServerError,
+			command:     newBuildsBuildBetaDetailViewCommand,
 		},
 		{
 			name:         "beta-app-review-submission view missing build",
@@ -225,19 +231,16 @@ func TestBuildsRelatedViewDirectBuildIDNotFoundRecovery(t *testing.T) {
 						Request:    req,
 					}, nil
 				}
-				if tc.expectBuildProbe && req.URL.Path == "/v1/builds/"+tc.buildID {
-					if tc.buildExists {
-						return &http.Response{
-							StatusCode: http.StatusOK,
-							Header:     http.Header{"Content-Type": []string{"application/json"}},
-							Body:       io.NopCloser(strings.NewReader(`{"data":{"type":"builds","id":"` + tc.buildID + `"}}`)),
-							Request:    req,
-						}, nil
-					}
+				if tc.probeStatus != 0 && req.URL.Path == "/v1/builds/"+tc.buildID {
+					body := map[int]string{
+						http.StatusOK:                  `{"data":{"type":"builds","id":"` + tc.buildID + `"}}`,
+						http.StatusNotFound:            `{"errors":[{"status":"404","code":"NOT_FOUND","detail":"There is no resource of type 'builds' with id '` + tc.buildID + `'"}]}`,
+						http.StatusInternalServerError: `{"errors":[{"status":"500","code":"UNEXPECTED_ERROR","title":"An unexpected error occurred."}]}`,
+					}[tc.probeStatus]
 					return &http.Response{
-						StatusCode: http.StatusNotFound,
+						StatusCode: tc.probeStatus,
 						Header:     http.Header{"Content-Type": []string{"application/json"}},
-						Body:       io.NopCloser(strings.NewReader(`{"errors":[{"status":"404","code":"NOT_FOUND","title":"The specified resource does not exist","detail":"There is no resource of type 'builds' with id '` + tc.buildID + `'"}]}`)),
+						Body:       io.NopCloser(strings.NewReader(body)),
 						Request:    req,
 					}, nil
 				}
