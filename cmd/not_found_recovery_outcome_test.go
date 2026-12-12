@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -178,28 +179,50 @@ func TestRunNotFoundNamesFlagAndDiscoveryCommand(t *testing.T) {
 	}
 }
 
-func TestResolvedPriceCursorNotFound(t *testing.T) {
-	resetReportFlags(t)
-	t.Setenv("ASC_CONFIG_PATH", filepath.Join(t.TempDir(), "config.json"))
-	const path = "/v1/appPriceSchedules/schedule-1/manualPrices"
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodGet || req.URL.Path != path {
-			t.Errorf("unexpected request: %s %s", req.Method, req.URL.Path)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		if req.URL.Query().Get("cursor") == "" {
-			fmt.Fprintf(w, `{"data":[],"links":{"next":"%s?cursor=second"}}`, path)
-			return
-		}
-		w.WriteHeader(http.StatusNotFound)
-		fmt.Fprint(w, `{"errors":[{"status":"404","code":"NOT_FOUND","title":"Not Found"}]}`)
-	}))
-	defer server.Close()
-	client := newHTTPStatusTestClient(t, server.URL)
-	d := shared.DefaultDeps()
-	d.Client = func() (*asc.Client, error) { return client, nil }
-	args := []string{"pricing", "schedule", "manual-prices", "--schedule", "schedule-1", "--resolved"}
-	checkRunJSONRuntimeHint(t, d, args, ExitNotFound, "resource_not_found", http.StatusNotFound, nil, []string{"--schedule", "pricing schedule view"})
+func TestResolvedPriceFollowupNotFound(t *testing.T) {
+	const manual = "/v1/appPriceSchedules/schedule-1/manualPrices"
+	const automatic = "/v1/appPriceSchedules/schedule-1/automaticPrices"
+	for _, test := range []struct {
+		name, command, first, second, cursor string
+	}{
+		{"next page", "manual-prices", manual, manual, "second"},
+		{"automatic after manual", "manual-prices", manual, automatic, ""},
+		{"manual after automatic", "automatic-prices", automatic, manual, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			resetReportFlags(t)
+			t.Setenv("ASC_CONFIG_PATH", filepath.Join(t.TempDir(), "config.json"))
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if calls.Add(1) == 1 {
+					if req.Method != http.MethodGet || req.URL.Path != test.first {
+						t.Errorf("unexpected first request: %s %s", req.Method, req.URL)
+					}
+					if test.cursor != "" {
+						fmt.Fprintf(w, `{"data":[],"links":{"next":"%s?cursor=%s"}}`, test.first, test.cursor)
+					} else {
+						fmt.Fprint(w, `{"data":[]}`)
+					}
+					return
+				}
+				if req.Method != http.MethodGet || req.URL.Path != test.second || req.URL.Query().Get("cursor") != test.cursor {
+					t.Errorf("unexpected follow-up request: %s %s", req.Method, req.URL)
+				}
+				w.WriteHeader(http.StatusNotFound)
+				fmt.Fprint(w, `{"errors":[{"status":"404","code":"NOT_FOUND","title":"Not Found"}]}`)
+			}))
+			defer server.Close()
+			client := newHTTPStatusTestClient(t, server.URL)
+			d := shared.DefaultDeps()
+			d.Client = func() (*asc.Client, error) { return client, nil }
+			args := []string{"pricing", "schedule", test.command, "--schedule", "schedule-1", "--resolved"}
+			checkRunJSONRuntimeHint(t, d, args, ExitNotFound, "resource_not_found", http.StatusNotFound, nil, []string{"--schedule", "pricing schedule view"})
+			if calls.Load() != 2 {
+				t.Errorf("got %d requests, want 2", calls.Load())
+			}
+		})
+	}
 }
 
 func writeCmdNotFoundTestPNG(t *testing.T, dir, name string) string {
