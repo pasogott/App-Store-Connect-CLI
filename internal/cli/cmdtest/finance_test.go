@@ -79,11 +79,6 @@ func TestFinanceReportsInvalidFlags(t *testing.T) {
 			wantErr: "Error: finance reports: --date must be in YYYY-MM format",
 		},
 		{
-			name:    "future fiscal month",
-			args:    []string{"finance", "reports", "--vendor", "12345678", "--report-type", "FINANCIAL", "--region", "US", "--date", "2999-01"},
-			wantErr: "Error: finance reports: --date 2999-01 is a future month; Apple publishes a financial report only after its fiscal month closes, so use a month that has ended",
-		},
-		{
 			name:    "invalid finance detail region",
 			args:    []string{"finance", "reports", "--vendor", "12345678", "--report-type", "FINANCE_DETAIL", "--region", "US", "--date", "2025-12"},
 			wantErr: "Error: finance reports: --region must be Z1 for FINANCE_DETAIL reports",
@@ -134,13 +129,13 @@ func TestFinanceReportsNotFoundExplainsReportAvailability(t *testing.T) {
 	const detail = "The requested report was not found."
 	reg := asctest.NewRegistry(t)
 	for range 2 {
-		reg.Register(asctest.GET("/v1/financeReports", "filter[vendorNumber]=12345678", "filter[reportType]=FINANCIAL", "filter[regionCode]=US", "filter[reportDate]=2026-10"),
+		reg.Register(asctest.GET("/v1/financeReports", "filter[vendorNumber]=12345678", "filter[reportType]=FINANCIAL", "filter[regionCode]=US", "filter[reportDate]=2999-12"),
 			asctest.JSON(http.StatusNotFound, `{"errors":[{"status":"404","code":"NOT_FOUND","title":"The specified resource does not exist","detail":"`+detail+`"}]}`))
 	}
 
 	outputPath := filepath.Join(t.TempDir(), "finance.tsv.gz")
 
-	stdout, stderr, code := runWithDeps(t, stubClient(t, reg), "finance", "reports", "--vendor", "12345678", "--report-type", "FINANCIAL", "--region", "US", "--date", "2026-10", "--output", outputPath)
+	stdout, stderr, code := runWithDeps(t, stubClient(t, reg), "finance", "reports", "--vendor", "12345678", "--report-type", "FINANCIAL", "--region", "US", "--date", "2999-12", "--output", outputPath)
 	if code != rootcmd.ExitNotFound {
 		t.Fatalf("exit code = %d, want %d; stderr=%q", code, rootcmd.ExitNotFound, stderr)
 	}
@@ -155,7 +150,7 @@ func TestFinanceReportsNotFoundExplainsReportAvailability(t *testing.T) {
 		t.Fatalf("output file stat error = %v, want not-exist", err)
 	}
 	stdout, stderr, code = runWithDeps(t, stubClient(t, reg), "--error-format", "json",
-		"finance", "reports", "--vendor", "12345678", "--report-type", "FINANCIAL", "--region", "US", "--date", "2026-10", "--output", outputPath)
+		"finance", "reports", "--vendor", "12345678", "--report-type", "FINANCIAL", "--region", "US", "--date", "2999-12", "--output", outputPath)
 	if code != rootcmd.ExitNotFound || stdout != "" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}

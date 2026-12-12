@@ -20,9 +20,7 @@ func normalizeFinanceReportType(value string) (asc.FinanceReportType, error) {
 	}
 }
 
-// normalizeFinanceReportDate rejects a month after now's month: its fiscal
-// month cannot have closed, so Apple has no report for it.
-func normalizeFinanceReportDate(value string, now time.Time) (string, error) {
+func normalizeFinanceReportDate(value string) (string, error) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
 		return "", fmt.Errorf("--date is required")
@@ -31,11 +29,7 @@ func normalizeFinanceReportDate(value string, now time.Time) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("--date must be in YYYY-MM format")
 	}
-	reportDate := parsed.Format("2006-01")
-	if reportDate > now.UTC().Format("2006-01") {
-		return "", fmt.Errorf("--date %s is a future month; Apple publishes a financial report only after its fiscal month closes, so use a month that has ended", reportDate)
-	}
-	return reportDate, nil
+	return parsed.Format("2006-01"), nil
 }
 
 func normalizeFinanceReportRegion(reportType asc.FinanceReportType, value string) (string, error) {
