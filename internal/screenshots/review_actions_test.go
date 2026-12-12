@@ -999,6 +999,48 @@ func TestApproveReview_ApprovesByLocaleDeviceSelectors(t *testing.T) {
 	}
 }
 
+func TestApproveReview_ManifestApprovalPathFromAnotherLocation(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		approvalPath func(generatedDir string) string
+		wantErr      string
+	}{
+		{
+			name:         "moved review directory keeps its default approval file",
+			approvalPath: func(generatedDir string) string { return filepath.Join(generatedDir, defaultReviewApprovalsName) },
+		},
+		{
+			name:         "custom approval file needs --approval-path",
+			approvalPath: func(string) string { return filepath.Join(t.TempDir(), "custom.json") },
+			wantErr:      "manifest uses a different approval file; specify --approval-path explicitly",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			generatedDir := filepath.Join(t.TempDir(), "generated")
+			outputDir := t.TempDir()
+			writeReviewManifest(t, filepath.Join(outputDir, defaultReviewManifestName), ReviewManifest{
+				GeneratedAt:  "2026-01-01T00:00:00Z",
+				FramedDir:    filepath.Join(generatedDir, "framed"),
+				OutputDir:    generatedDir,
+				ApprovalPath: tc.approvalPath(generatedDir),
+				Entries:      []ReviewEntry{{Key: "en|iPhone_Air|home", ScreenshotID: "home", Locale: "en", Device: "iPhone_Air", Status: reviewStatusReady}},
+			})
+
+			_, err := ApproveReview(t.Context(), ReviewApproveRequest{OutputDir: outputDir, ScreenshotID: "home"})
+			approvals, loadErr := loadApprovals(filepath.Join(outputDir, defaultReviewApprovalsName))
+			if tc.wantErr != "" {
+				if err == nil || err.Error() != tc.wantErr || len(approvals) != 0 {
+					t.Fatalf("ApproveReview() error = %v, approvals = %v, want %q and nothing written", err, approvals, tc.wantErr)
+				}
+				return
+			}
+			if err != nil || loadErr != nil || !approvals["en|iPhone_Air|home"] {
+				t.Fatalf("ApproveReview() error = %v, load error = %v, approvals = %v, want home approved beside the moved manifest", err, loadErr, approvals)
+			}
+		})
+	}
+}
+
 func TestApproveReview_RequiresSelector(t *testing.T) {
 	outputDir := t.TempDir()
 	manifestPath := filepath.Join(outputDir, defaultReviewManifestName)

@@ -486,7 +486,8 @@ func ApproveReview(ctx context.Context, req ReviewApproveRequest) (_ *ReviewAppr
 		return nil, err
 	}
 
-	if strings.TrimSpace(req.ApprovalPath) == "" && manifest.ApprovalPath != "" && !sameMatrixPath(manifest.ApprovalPath, approvalPath) {
+	if strings.TrimSpace(req.ApprovalPath) == "" && manifest.ApprovalPath != "" && !sameMatrixPath(manifest.ApprovalPath, approvalPath) &&
+		!sameMatrixPath(manifest.ApprovalPath, filepath.Join(manifest.OutputDir, defaultReviewApprovalsName)) {
 		return nil, errors.New("manifest uses a different approval file; specify --approval-path explicitly")
 	}
 	selectedKeys, err := selectApprovalKeys(manifest, req)
