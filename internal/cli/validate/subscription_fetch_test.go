@@ -345,9 +345,11 @@ func TestFetchSubscriptions_CompoundSkipsRedundantCallsAndFallsBackWhereNeeded(t
 	fixture := handlertest.New(t)
 	var mu sync.Mutex
 	var requests []string
+	queries := make(map[string]string)
 	client := newBuildsTestClient(t, buildsRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		mu.Lock()
 		requests = append(requests, req.URL.Path)
+		queries[req.URL.Path] = req.URL.RawQuery
 		mu.Unlock()
 		switch req.URL.Path {
 		case "/v1/apps/app-1/subscriptionGroups":
@@ -436,6 +438,14 @@ func TestFetchSubscriptions_CompoundSkipsRedundantCallsAndFallsBackWhereNeeded(t
 	}
 	mu.Lock()
 	defer mu.Unlock()
+	for path, want := range map[string]string{
+		"/v1/apps/app-1/subscriptionGroups":            "include=subscriptionGroupLocalizations&limit=200&limit%5BsubscriptionGroupLocalizations%5D=50",
+		"/v1/subscriptionGroups/group-1/subscriptions": "include=images%2Cprices%2CsubscriptionLocalizations%2CappStoreReviewScreenshot%2CsubscriptionAvailability%2CplanAvailabilities%2CintroductoryOffers%2CpromotionalOffers%2CwinBackOffers&limit=200&limit%5Bimages%5D=50&limit%5BintroductoryOffers%5D=1&limit%5BplanAvailabilities%5D=50&limit%5Bprices%5D=50&limit%5BpromotionalOffers%5D=1&limit%5BsubscriptionLocalizations%5D=50&limit%5BwinBackOffers%5D=1",
+	} {
+		if got := queries[path]; got != want {
+			t.Fatalf("%s query = %q, want %q", path, got, want)
+		}
+	}
 	if len(requests) != 9 {
 		t.Fatalf("expected 9 requests including the missing screenshot state, locale, and plan type, got %d: %v", len(requests), requests)
 	}
