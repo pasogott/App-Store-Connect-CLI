@@ -484,3 +484,30 @@ func TestConflictNextSteps_UnmodifiableVersionPointsAtANewVersion(t *testing.T) 
 		}
 	}
 }
+
+func TestForbiddenRoleHintsAndSalesBadRequest(t *testing.T) {
+	forbidden := fmt.Errorf("command failed: %w", asc.ParseErrorWithStatus([]byte(`{"errors":[{"status":"403","code":"FORBIDDEN_ERROR","title":"Forbidden","detail":"Resource forbidden"}]}`), 403))
+	salesBadReq := fmt.Errorf("analytics sales: %w", &asc.APIError{StatusCode: 400, Code: "PARAMETER_ERROR.INVALID", Detail: "Invalid value for filter[reportDate]."})
+	for _, tc := range []struct {
+		path string
+		err  error
+		want []string
+	}{
+		{path: "asc certificates list", err: forbidden, want: []string{"likely", "Access to Certificates, Identifiers & Profiles", "asc auth status"}},
+		{path: "asc signing fetch", err: forbidden, want: []string{"likely", "Access to Certificates, Identifiers & Profiles", "asc auth status"}},
+		{path: "asc analytics sales", err: forbidden, want: []string{"likely", "Admin, Finance, or Sales role", "asc auth status"}},
+		{path: "asc analytics sales", err: salesBadReq, want: []string{"--vendor, --type, --subtype, --frequency, and --date", "If --type is INSTALLS"}},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			stderr, jsonHint := FormatCommandStderr(tc.path, tc.err), JSONRecoveryHint(tc.path, tc.err)
+			for _, want := range tc.want {
+				if !strings.Contains(stderr, want) || !strings.Contains(jsonHint, want) {
+					t.Fatalf("stderr=%q jsonHint=%q, missing %q", stderr, jsonHint, want)
+				}
+			}
+		})
+	}
+	if stderr, jsonHint := FormatCommandStderr("asc analytics instances view", forbidden), JSONRecoveryHint("asc analytics instances view", forbidden); !strings.Contains(stderr, genericForbiddenHint) || jsonHint != "" {
+		t.Fatalf("stderr=%q jsonHint=%q, want generic fallback", stderr, jsonHint)
+	}
+}

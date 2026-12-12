@@ -6,7 +6,8 @@ type. Exit codes are unchanged except for `asc metadata init`, described
 below. Each listed error now also carries a recovery `hint` in the JSON
 envelope. In text output, `asc subscriptions pricing prices list --resolved`
 conflicts now print a `Hint:` line, and `--resolved` with `--next` no longer
-prints the full usage page.
+prints the full usage page. A missing `--date` for an `asc analytics sales`
+report that needs one now reports `required_input_missing`.
 
 | Command | Error | Before | Now |
 | --- | --- | --- | --- |
@@ -15,6 +16,12 @@ prints the full usage page.
 | `asc subscriptions pricing prices list` | `--resolved` with `--next` or with any flag it cannot be combined with | `usage_error` | `conflicting_input` |
 | `asc subscriptions pricing prices list` | an empty or unknown `--plan-type`, `--territory`, `--price-point-id`, `--fields`, `--territory-fields`, `--price-point-fields`, `--price-tier-fields` or `--include` value, or `--additional-price-tiers-limit` outside 1 to 50 | `usage_error` | `invalid_input` |
 | Every command with included-resource field flags, such as `asc builds list --build-beta-detail-fields` | a `--<resource>-fields` flag without the `--include` it needs | `invalid_input` | `conflicting_input` |
+| `asc analytics download` | `--output-dir` without `--all-segments` | `usage_error` | `conflicting_input` |
+| `asc analytics sales` | an unknown `--type`, `--subtype` or `--frequency`, or a `--date` that does not match `--frequency` | `usage_error` | `invalid_input` |
+| `asc analytics sales` | no `--date` for a `WEEKLY`, `MONTHLY` or `YEARLY` report | `usage_error` | `required_input_missing` |
+| `asc metadata validate` | `--platform` without `--app` | `usage_error` | `conflicting_input` |
+| `asc metadata validate` | an unknown `--platform` | `usage_error` | `invalid_input` |
+| `asc screenshots validate` | an unknown `--device-type` | `usage_error` | `invalid_input` |
 | `asc metadata init` | a target file already exists under `--dir` and `--force` was not passed | `usage_error`, exit `2` | `state_not_ready`, exit `1` |
 
 ```text
